@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest"
+import { Inbox } from "../src/inbox.js"
+
+function mem() {
+  const map = new Map<string, unknown>()
+  return {
+    map,
+    store: {
+      get: async (k: string) => map.get(k),
+      set: async (k: string, v: unknown) => void map.set(k, v),
+      remove: async (k: string) => void map.delete(k),
+      scan: async () => ({ entries: [] }),
+    },
+  }
+}
+
+const msg = (id: string): any => ({
+  id,
+  ts: 1,
+  channel: "c",
+  from: { sessionID: "s1" },
+  kind: "task",
+  body: "x",
+  delivery: "queue",
+})
+
+describe("Inbox", () => {
+  it("appends once and dedupes by message id", async () => {
+    const { store } = mem()
+    const inbox = new Inbox(store)
+    await inbox.append("s2", msg("a"))
+    await inbox.append("s2", msg("a"))
+    expect((await inbox.list("s2")).map((m) => m.id)).toEqual(["a"])
+  })
+
+  it("tracks delivered messages across restarts", async () => {
+    const { store } = mem()
+    await new Inbox(store).append("s2", msg("a"))
+    await new Inbox(store).markDelivered("s2", "a")
+    const restarted = new Inbox(store)
+    expect(await restarted.pending("s2")).toEqual([])
+    expect((await restarted.list("s2")).length).toBe(1)
+  })
+})
