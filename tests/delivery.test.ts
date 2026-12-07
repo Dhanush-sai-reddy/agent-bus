@@ -98,4 +98,23 @@ describe("Delivery", () => {
     expect(result.failed).toEqual([{ sessionID: "s2", error: "session busy" }])
     expect((await inbox.pending("s2")).map((m) => m.id)).toEqual(["a"])
   })
+
+  it("retries pending messages and marks them delivered", async () => {
+    const inbox = new Inbox(mem())
+    await inbox.append("s2", msg("a", { sessionID: "s2" }))
+    const calls: any[] = []
+    const d = new Delivery({
+      gateway: {
+        list: async () => ({ items: [], cursor: {} }),
+        prompt: async (i) => void calls.push(i),
+      },
+      inbox,
+      registry: async () => [],
+      subscribers: async () => [],
+    })
+    const result = await d.retryPending("s2")
+    expect(result.delivered).toEqual(["s2"])
+    expect(calls.length).toBe(1)
+    expect(await inbox.pending("s2")).toEqual([])
+  })
 })

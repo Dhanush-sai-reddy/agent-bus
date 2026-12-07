@@ -12,7 +12,6 @@ export interface BusDeps {
   limits?: Limits
   now?: () => number
   newID?: () => string
-  onMessage?: (message: BusMessage) => Promise<void>
 }
 
 export interface PublishInput {
@@ -61,7 +60,6 @@ export class Bus {
   private readonly store: JsonStore
   private readonly now: () => number
   private readonly newID: () => string
-  private readonly onMessage?: (message: BusMessage) => Promise<void>
   private readonly sentAt = new Map<string, number[]>()
 
   constructor(deps: BusDeps) {
@@ -70,7 +68,6 @@ export class Bus {
     this.limits = deps.limits ?? DEFAULT_LIMITS
     this.now = deps.now ?? Date.now
     this.newID = deps.newID ?? (() => crypto.randomUUID())
-    this.onMessage = deps.onMessage
   }
 
   async publish(input: PublishInput): Promise<BusMessage> {
@@ -91,7 +88,6 @@ export class Bus {
       delivery: input.delivery ?? "queue",
     }
     await this.transport.publish(message.channel, message)
-    await this.onMessage?.(message)
     return message
   }
 

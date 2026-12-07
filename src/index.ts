@@ -61,14 +61,7 @@ export default Plugin.define({
       registry: async () => [...registry.values()],
       subscribers: (channel) => bus.subscribers(channel),
     })
-    bus = new Bus({
-      transport,
-      store,
-      limits,
-      onMessage: async (message) => {
-        await delivery.deliver(message)
-      },
-    })
+    bus = new Bus({ transport, store, limits })
 
     const controller = new AbortController()
     void (async () => {
@@ -85,8 +78,8 @@ export default Plugin.define({
     })().catch(() => {})
 
     await ctx.tool.transform((editor) => {
-      editor.add(busSendTool({ bus, delivery }) as never)
-      editor.add(busInboxTool({ inbox }) as never)
+      editor.add(busSendTool({ bus, delivery, inbox }) as never)
+      editor.add(busInboxTool({ inbox, retry: (sessionID) => delivery.retryPending(sessionID) }) as never)
       editor.add(busSubscribeTool({ bus }) as never)
     })
 

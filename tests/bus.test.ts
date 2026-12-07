@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { Bus } from "../src/bus.js"
 import { createInProcessTransport } from "../src/transport/in-process.js"
 
-function setup(onMessage?: (m: any) => Promise<void>) {
+function setup() {
   const map = new Map<string, unknown>()
   const store = {
     get: async (k: string) => map.get(k),
@@ -16,7 +16,6 @@ function setup(onMessage?: (m: any) => Promise<void>) {
     store,
     now: () => 1000 + n,
     newID: () => `m${++n}`,
-    onMessage,
   })
   return { bus, map }
 }
@@ -46,12 +45,5 @@ describe("Bus", () => {
     await bus.subscribe("workers", "s2")
     expect(map.get("bus/subscriptions")).toEqual({ workers: ["s2"] })
     expect(await bus.subscribers("workers")).toEqual(["s2"])
-  })
-
-  it("invokes onMessage after publishing", async () => {
-    const seen: string[] = []
-    const { bus } = setup(async (m) => void seen.push(m.id))
-    await bus.publish({ channel: "workers", from: { sessionID: "s1" }, body: "x" })
-    expect(seen).toEqual(["m1"])
   })
 })

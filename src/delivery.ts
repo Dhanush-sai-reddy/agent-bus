@@ -68,4 +68,29 @@ export class Delivery {
 
     return { delivered, failed }
   }
+
+  /** Re-attempt messages left pending by an earlier failed delivery. */
+  async retryPending(sessionID: string): Promise<DeliveryResult> {
+    const delivered: string[] = []
+    const failed: { sessionID: string; error: string }[] = []
+
+    for (const message of await this.deps.inbox.pending(sessionID)) {
+      try {
+        await this.deps.gateway.prompt({
+          sessionID,
+          text: formatForAgent(message),
+          delivery: message.delivery,
+        })
+        await this.deps.inbox.markDelivered(sessionID, message.id)
+        delivered.push(sessionID)
+      } catch (error) {
+        failed.push({
+          sessionID,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+
+    return { delivered, failed }
+  }
 }

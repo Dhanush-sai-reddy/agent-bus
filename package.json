@@ -13,7 +13,8 @@
   "keywords": [],
   "license": "MIT",
   "dependencies": {
-    "@opencode/plugin": "2.4.5"
+    "@opencode/plugin": "2.4.5",
+    "effect": "4.1.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest"
+import { Effect } from "effect"
 import { busInboxTool, busSendTool, busSubscribeTool } from "../src/tools.js"
+
+const run = (tool: any, input: any, ctx: any): Promise<{ content: string }> =>
+  Effect.runPromise(tool.execute(input, ctx) as Effect.Effect<{ content: string }>)
 
 describe("bus_send", () => {
   it("publishes and delivers, reporting recipients", async () => {
     const published: any[] = []
     const delivered: any[] = []
+    const appended: any[] = []
     const tool = busSendTool({
       bus: {
         publish: async (i: any) => {
@@ -18,8 +23,10 @@ describe("bus_send", () => {
           return { delivered: ["s2"], failed: [] }
         },
       } as any,
+      inbox: { append: async (sid: string, m: any) => void appended.push([sid, m]) } as any,
     })
-    const out = await tool.execute(
+    const out = await run(
+      tool,
       { channel: "workers", to: "s2", body: "do it", delivery: "steer" },
       { sessionID: "s1" },
     )
@@ -30,6 +37,8 @@ describe("bus_send", () => {
       delivery: "steer",
     })
     expect(out.content).toContain("delivered to s2")
+    expect(appended[0][0]).toBe("s1")
+    expect(appended[0][1]).toMatchObject({ kind: "receipt", replyTo: "m1", channel: "workers" })
   })
 
   it("returns the error text on failure instead of throwing", async () => {
@@ -40,8 +49,9 @@ describe("bus_send", () => {
         },
       } as any,
       delivery: {} as any,
+      inbox: {} as any,
     })
-    const out = await tool.execute({ channel: "c", body: "x" }, { sessionID: "s1" })
+    const out = await run(tool, { channel: "c", body: "x" }, { sessionID: "s1" })
     expect(out.content).toContain("RateLimitError")
   })
 })
@@ -51,17 +61,22 @@ describe("bus_inbox", () => {
     const tool = busInboxTool({
       inbox: { list: async () => [{ id: "m1", body: "hi", kind: "task", from: { sessionID: "s2" } }] } as any,
     })
-    const out = await tool.execute({}, { sessionID: "s1" })
+    const out = await run(tool, {}, { sessionID: "s1" })
     expect(out.content).toContain("m1")
     expect(out.content).toContain("hi")
   })
 })
 
 describe("bus_subscribe", () => {
+  it("returns an Effect from execute", () => {
+    const tool = busSubscribeTool({ bus: { subscribe: async () => {} } as any })
+    expect(Effect.isEffect(tool.execute({ channel: "c" }, { sessionID: "s1" }))).toBe(true)
+  })
+
   it("subscribes the caller to a channel", async () => {
     const calls: any[] = []
     const tool = busSubscribeTool({ bus: { subscribe: async (c: string, s: string) => void calls.push([c, s]) } as any })
-    const out = await tool.execute({ channel: "workers" }, { sessionID: "s1" })
+    const out = await run(tool, { channel: "workers" }, { sessionID: "s1" })
     expect(calls).toEqual([["workers", "s1"]])
     expect(out.content).toContain("workers")
   })

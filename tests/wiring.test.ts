@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { Effect } from "effect"
 import plugin from "../src/index.js"
 
 function fakeContext(options: Record<string, unknown> = {}) {
@@ -49,8 +50,13 @@ describe("plugin wiring", () => {
     const { ctx, tools, prompts } = fakeContext()
     await plugin.setup(ctx as any)
     const send = tools.find((t) => t.name === "bus_send")
-    const out = await send.execute({ to: "ses_s1", body: "go", delivery: "steer" }, { sessionID: "s2" })
+    const out = await Effect.runPromise(
+      send.execute({ to: "ses_s1", body: "go", delivery: "steer" }, { sessionID: "s2" }) as Effect.Effect<{
+        content: string
+      }>,
+    )
     expect(out.content).toContain("delivered to ses_s1")
+    expect(prompts.length).toBe(1)
     expect(prompts[0]).toMatchObject({
       sessionID: "ses_s1",
       delivery: "steer",
