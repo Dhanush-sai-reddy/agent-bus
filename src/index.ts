@@ -1,6 +1,95 @@
 import { Plugin } from "@opencode/plugin"
+import type { SessionSummary } from "./addressing.js"
+import { Bus } from "./bus.js"
+import { Delivery } from "./delivery.js"
+import { Inbox } from "./inbox.js"
+import { applyRegistryEvent, buildRegistry } from "./registry.js"
+import { createStorageStore } from "./store.js"
+import { busInboxTool, busSendTool, busSubscribeTool } from "./tools.js"
+import { createInProcessTransport } from "./transport/in-process.js"
+import { DEFAULT_LIMITS } from "./types.js"
+
+interface AgentBusOptions {
+  transport?: string
+  historyLimit?: number
+  rateLimitPerMinute?: number
+  maxBodyBytes?: number
+}
 
 export default Plugin.define({
   id: "agent-bus",
-  async setup(_ctx) {},
+  async setup(ctx) {
+    const options = (ctx.options ?? {}) as AgentBusOptions
+    if (options.transport && options.transport !== "in-process") {
+      throw new Error(
+        `agent-bus: unsupported transport "${options.transport}" (v1 supports "in-process")`,
+      )
+    }
+
+    const limits = {
+      historyLimit: options.historyLimit ?? DEFAULT_LIMITS.historyLimit,
+      ratePerMinute: options.rateLimitPerMinute ?? DEFAULT_LIMITS.ratePerMinute,
+      maxBodyBytes: options.maxBodyBytes ?? DEFAULT_LIMITS.maxBodyBytes,
+    }
+
+    const store = createStorageStore(ctx.storage)
+    const transport = createInProcessTransport(store, { historyLimit: limits.historyLimit })
+    const inbox = new Inbox(store, limits.historyLimit)
+    const registry = new Map<string, SessionSummary>()
+
+    const gateway = {
+      list: async (input?: { directory?: string; cursor?: string; limit?: number }) => {
+        const page = await ctx.session.list(input)
+        return {
+          items: page.data.map((s) => ({ sessionID: s.id, agent: s.agent, title: s.title })),
+          cursor: { next: page.cursor.next ?? undefined },
+        }
+      },
+      prompt: async (input: { sessionID: string; text: string; delivery: "steer" | "queue" }) => {
+        await ctx.session.prompt({ ...input, metadata: { source: "agent-bus" } })
+      },
+    }
+
+    for (const session of await buildRegistry(gateway, ctx.location.directory)) {
+      registry.set(session.sessionID, session)
+    }
+
+    let bus: Bus
+    const delivery = new Delivery({
+      gateway,
+      inbox,
+      registry: async () => [...registry.values()],
+      subscribers: (channel) => bus.subscribers(channel),
+    })
+    bus = new Bus({
+      transport,
+      store,
+      limits,
+      onMessage: async (message) => {
+        await delivery.deliver(message)
+      },
+    })
+
+    const controller = new AbortController()
+    void (async () => {
+      for await (const event of ctx.event.subscribe({ signal: controller.signal })) {
+        const e = event as { type: string; data?: Record<string, unknown> }
+        const data = e.data ?? {}
+        applyRegistryEvent(registry, {
+          type: e.type,
+          sessionID: data.sessionID as string | undefined,
+          agent: data.agent as string | undefined,
+          title: data.title as string | undefined,
+        })
+      }
+    })().catch(() => {})
+
+    await ctx.tool.transform((editor) => {
+      editor.add(busSendTool({ bus, delivery }) as never)
+      editor.add(busInboxTool({ inbox }) as never)
+      editor.add(busSubscribeTool({ bus }) as never)
+    })
+
+    return () => controller.abort()
+  },
 })

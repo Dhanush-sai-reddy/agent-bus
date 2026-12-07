@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest"
+import plugin from "../src/index.js"
+
+function fakeContext(options: Record<string, unknown> = {}) {
+  const map = new Map<string, unknown>()
+  const tools: any[] = []
+  const prompts: any[] = []
+  const ctx = {
+    options,
+    location: { directory: "/ws" },
+    storage: {
+      get: async (k: string) => map.get(k),
+      set: async (k: string, v: unknown) => void map.set(k, v),
+      remove: async (k: string) => void map.delete(k),
+      scan: async () => ({ entries: [] }),
+    },
+    session: {
+      list: async () => ({
+        data: [{ id: "ses_s1", agent: "builder", title: "Builder" }],
+        cursor: {},
+      }),
+      prompt: async (input: any) => void prompts.push(input),
+    },
+    event: {
+      subscribe: () => (async function* () {})(),
+    },
+    tool: {
+      transform: async (cb: (editor: any) => void) => cb({ add: (t: any) => tools.push(t) }),
+    },
+  }
+  return { ctx, tools, prompts }
+}
+
+describe("plugin wiring", () => {
+  it("registers the three bus tools and returns a cleanup", async () => {
+    const { ctx, tools } = fakeContext()
+    const cleanup = await plugin.setup(ctx as any)
+    expect(tools.map((t) => t.name)).toEqual(["bus_send", "bus_inbox", "bus_subscribe"])
+    expect(typeof cleanup).toBe("function")
+    await cleanup?.()
+  })
+
+  it("rejects an unsupported transport", async () => {
+    const { ctx } = fakeContext({ transport: "kafka" })
+    await expect(plugin.setup(ctx as any)).rejects.toThrow("unsupported transport")
+  })
+
+  it("delivers a direct message through the real session gateway", async () => {
+    const { ctx, tools, prompts } = fakeContext()
+    await plugin.setup(ctx as any)
+    const send = tools.find((t) => t.name === "bus_send")
+    const out = await send.execute({ to: "ses_s1", body: "go", delivery: "steer" }, { sessionID: "s2" })
+    expect(out.content).toContain("delivered to ses_s1")
+    expect(prompts[0]).toMatchObject({
+      sessionID: "ses_s1",
+      delivery: "steer",
+      metadata: { source: "agent-bus" },
+    })
+    expect(prompts[0].text).toMatch(/^\[agent-bus .+ from=s2 kind=note\] go$/)
+  })
+})
