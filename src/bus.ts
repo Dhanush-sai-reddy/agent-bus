@@ -58,19 +58,28 @@ export class Bus {
       delivery: input.delivery ?? "queue",
     }
     await this.transport.publish(message.channel, message)
+    await this.onMessage?.(message)
     return message
   }
 
-  async subscribe(channel: string, sessionID: string): Promise<() => void> {
+  async subscribe(channel: string, sessionID: string): Promise<() => Promise<void>> {
     const subscriptions = await this.readSubscriptions()
     const members = new Set(subscriptions[channel] ?? [])
     members.add(sessionID)
     subscriptions[channel] = [...members]
     await this.store.set("bus/subscriptions", subscriptions)
 
-    return this.transport.subscribe(channel, (message) => {
-      void this.onMessage?.(message).catch(() => {})
-    })
+    return async () => {
+      const current = await this.readSubscriptions()
+      const remaining = new Set(current[channel] ?? [])
+      remaining.delete(sessionID)
+      current[channel] = [...remaining]
+      await this.store.set("bus/subscriptions", current)
+    }
+  }
+
+  async subscribers(channel: string): Promise<string[]> {
+    return (await this.readSubscriptions())[channel] ?? []
   }
 
   async history(channel: string, limit?: number): Promise<BusMessage[]> {

@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest"
+import { Delivery, formatForAgent } from "../src/delivery.js"
+import { Inbox } from "../src/inbox.js"
+
+const msg = (id: string, to?: any): any => ({
+  id,
+  ts: 1,
+  channel: "c",
+  from: { sessionID: "s1" },
+  to,
+  kind: "task",
+  body: "do it",
+  delivery: "steer",
+})
+
+function mem() {
+  const map = new Map<string, unknown>()
+  return {
+    get: async (k: string) => map.get(k),
+    set: async (k: string, v: unknown) => void map.set(k, v),
+    remove: async (k: string) => void map.delete(k),
+    scan: async () => ({ entries: [] }),
+  }
+}
+
+describe("Delivery", () => {
+  it("prefixes agent-origin messages", () => {
+    expect(formatForAgent(msg("a"))).toBe("[agent-bus a from=s1 kind=task] do it")
+  })
+
+  it("prompts the target with the requested delivery mode and records it", async () => {
+    const calls: any[] = []
+    const inbox = new Inbox(mem())
+    const d = new Delivery({
+      gateway: {
+        list: async () => ({ items: [{ sessionID: "s2" }], cursor: {} }),
+        prompt: async (i) => void calls.push(i),
+      },
+      inbox,
+      registry: async () => [{ sessionID: "s2" }],
+      subscribers: async () => [],
+    })
+    const result = await d.deliver(msg("a", { sessionID: "s2" }))
+    expect(result.delivered).toEqual(["s2"])
+    expect(calls[0]).toEqual({
+      sessionID: "s2",
+      text: "[agent-bus a from=s1 kind=task] do it",
+      delivery: "steer",
+    })
+    expect((await inbox.list("s2")).map((m) => m.id)).toEqual(["a"])
+  })
+
+  it("does not deliver to the sender", async () => {
+    const calls: any[] = []
+    const d = new Delivery({
+      gateway: {
+        list: async () => ({ items: [], cursor: {} }),
+        prompt: async (i) => void calls.push(i),
+      },
+      inbox: new Inbox(mem()),
+      registry: async () => [{ sessionID: "s1" }],
+      subscribers: async () => ["s1"],
+    })
+    expect(await d.deliver(msg("a", { sessionID: "s1" }))).toEqual({ delivered: [], failed: [] })
+    expect(calls).toEqual([])
+  })
+
+  it("delivers channel messages only to subscribers", async () => {
+    const calls: any[] = []
+    const d = new Delivery({
+      gateway: {
+        list: async () => ({ items: [], cursor: {} }),
+        prompt: async (i) => void calls.push(i),
+      },
+      inbox: new Inbox(mem()),
+      registry: async () => [{ sessionID: "s2" }, { sessionID: "s3" }],
+      subscribers: async () => ["s2"],
+    })
+    const result = await d.deliver(msg("a"))
+    expect(result.delivered).toEqual(["s2"])
+    expect(calls.map((c) => c.sessionID)).toEqual(["s2"])
+  })
+
+  it("keeps the message pending when delivery fails", async () => {
+    const inbox = new Inbox(mem())
+    const d = new Delivery({
+      gateway: {
+        list: async () => ({ items: [], cursor: {} }),
+        prompt: async () => {
+          throw new Error("session busy")
+        },
+      },
+      inbox,
+      registry: async () => [{ sessionID: "s2" }],
+      subscribers: async () => [],
+    })
+    const result = await d.deliver(msg("a", { sessionID: "s2" }))
+    expect(result.failed).toEqual([{ sessionID: "s2", error: "session busy" }])
+    expect((await inbox.pending("s2")).map((m) => m.id)).toEqual(["a"])
+  })
+})
