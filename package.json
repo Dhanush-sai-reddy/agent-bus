@@ -1,0 +1,23 @@
+{
+  "name": "opencode-agent-bus",
+  "version": "0.1.0",
+  "description": "Agent-to-agent messaging bus for OpenCode sessions",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [],
+  "license": "MIT",
+  "dependencies": {
+    "@opencode/plugin": "2.4.5"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
