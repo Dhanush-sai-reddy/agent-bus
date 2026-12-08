@@ -21,6 +21,10 @@ Tools: `bus_send`, `bus_inbox`, `bus_subscribe`, `bus_unsubscribe`.
 The session registry is persisted under `bus/registry` and refreshed from
 `session.*` events, so agent-name addressing survives a restart.
 
+Tool contract note: the plugin uses the Promise flavour of `@opencode/plugin`,
+so `execute` is an async function returning `{ content }` (not an Effect), and
+every tool sets `options.codemode = true` so Code Mode can call it.
+
 ## Live check (two sessions, one workspace)
 
 1. Start OpenCode in the workspace and open two sessions (A and B).
@@ -36,7 +40,19 @@ The session registry is persisted under `bus/registry` and refreshed from
 8. Optional: `bus_send({ to: "<B id>", body: "ping", model: "groq/openai/gpt-oss-120b" })`
    switches B's model before the prompt lands.
 
-Observed output: _record it here after running the steps on a live server._
+Observed output (2026-12-08, one background service, two sessions):
+
+- A (`ses_dae554e0...`) called
+  `bus_send({ to: "ses_daaa8bc2...", body: "live two-session check: reply with the word ACK", kind: "task", delivery: "queue" })`.
+- A's tool result: `sent f3185e15-... on default; delivered to ses_daaa8bc2...`.
+- B's exported session contained
+  `[agent-bus f3185e15-... from=ses_dae554e0... kind=task] live two-session check: reply with the word ACK`
+  and B replied `ACK — sent to ses_dae554e0... on the bus`.
+- A's `bus_inbox` then held both the receipt and
+  `d11edc69-... [result] from ses_daaa8bc2...: ACK`.
+
+Code Mode contract confirmed in the same run: `tools.bus_inbox()` resolved to
+the string `inbox empty` / the message list, not `undefined`.
 
 ## Per-message model routing
 
