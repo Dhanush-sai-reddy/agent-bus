@@ -41,4 +41,30 @@ describe("Inbox", () => {
     expect(await restarted.pending("s2")).toEqual([])
     expect((await restarted.list("s2")).length).toBe(1)
   })
+
+  it("never drops pending messages when over the cap", async () => {
+    const { store } = mem()
+    const inbox = new Inbox(store, 2)
+    for (const id of ["a", "b", "c"]) await inbox.append("s2", msg(id))
+    expect((await inbox.list("s2")).map((m) => m.id)).toEqual(["a", "b", "c"])
+  })
+
+  it("drops the oldest delivered messages once over the cap", async () => {
+    const { store } = mem()
+    const inbox = new Inbox(store, 2)
+    await inbox.append("s2", msg("a"))
+    await inbox.markDelivered("s2", "a")
+    await inbox.append("s2", msg("b"))
+    await inbox.markDelivered("s2", "b")
+    await inbox.append("s2", msg("c"))
+    expect((await inbox.list("s2")).map((m) => m.id)).toEqual(["b", "c"])
+  })
+
+  it("trims on delivery so overflow does not linger", async () => {
+    const { store } = mem()
+    const inbox = new Inbox(store, 2)
+    for (const id of ["a", "b", "c"]) await inbox.append("s2", msg(id))
+    await inbox.markDelivered("s2", "a")
+    expect((await inbox.list("s2")).map((m) => m.id)).toEqual(["b", "c"])
+  })
 })

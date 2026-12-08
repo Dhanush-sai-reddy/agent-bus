@@ -46,7 +46,7 @@ export class Inbox {
   }
 
   private async write(sessionID: string, record: InboxRecord): Promise<void> {
-    await this.store.set(this.key(sessionID), record)
+    await this.store.set(this.key(sessionID), this.trim(record))
   }
 
   /** Cap the record, dropping the oldest delivered entries first and never a pending one. */
@@ -57,6 +57,6 @@ export class Inbox {
       if (index === -1) break
       messages.splice(index, 1)
     }
-    return { messages: messages.slice(-this.limit) }
+    return { messages }
   }
 }

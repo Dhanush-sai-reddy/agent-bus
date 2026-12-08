@@ -35,15 +35,15 @@ export class SelfSendError extends Error {
 }
 
 export class RateLimitError extends Error {
-  constructor(sessionID: string, perMinute: number) {
-    super(`RateLimitError: session ${sessionID} exceeded ${perMinute} messages/minute`)
+  constructor(sessionID: string, channel: string, perMinute: number) {
+    super(
+      `RateLimitError: session ${sessionID} exceeded ${perMinute} messages/minute on channel "${channel}"`,
+    )
     this.name = "RateLimitError"
   }
 }
 
-function truncateToBytes(text: string, max: number): string {
-  const total = Buffer.byteLength(text, "utf8")
-  if (total <= max) return text
+function cutToBytes(text: string, max: number): string {
   let out = ""
   let used = 0
   for (const ch of text) {
@@ -52,7 +52,22 @@ function truncateToBytes(text: string, max: number): string {
     out += ch
     used += size
   }
-  return `${out}… [truncated ${total - max} bytes]`
+  return out
+}
+
+export function truncateToBytes(text: string, max: number): string {
+  const total = Buffer.byteLength(text, "utf8")
+  if (total <= max) return text
+
+  // Worst-case notice width, so one cut is enough and the result always fits.
+  const reserve = Buffer.byteLength("… [truncated 1000000000 bytes]", "utf8")
+  if (max <= reserve) return cutToBytes(text, max)
+
+  let cut = cutToBytes(text, max - reserve)
+  let notice = `… [truncated ${total - Buffer.byteLength(cut, "utf8")} bytes]`
+  cut = cutToBytes(text, max - Buffer.byteLength(notice, "utf8"))
+  notice = `… [truncated ${total - Buffer.byteLength(cut, "utf8")} bytes]`
+  return cut + notice
 }
 
 export class Bus {
@@ -76,7 +91,7 @@ export class Bus {
     if (input.to && "sessionID" in input.to && input.to.sessionID === input.from.sessionID) {
       throw new SelfSendError(input.from.sessionID)
     }
-    this.checkRate(input.from.sessionID, ts)
+    this.checkRate(input.from.sessionID, input.channel, ts)
     const message: BusMessage = {
       id: this.newID(),
       ts,
@@ -90,6 +105,7 @@ export class Bus {
       ...(input.model ? { model: input.model } : {}),
     }
     await this.transport.publish(message.channel, message)
+    this.recordSend(input.from.sessionID, input.channel, ts)
     return message
   }
 
@@ -100,13 +116,15 @@ export class Bus {
     subscriptions[channel] = [...members]
     await this.store.set("bus/subscriptions", subscriptions)
 
-    return async () => {
-      const current = await this.readSubscriptions()
-      const remaining = new Set(current[channel] ?? [])
-      remaining.delete(sessionID)
-      current[channel] = [...remaining]
-      await this.store.set("bus/subscriptions", current)
-    }
+    return () => this.unsubscribe(channel, sessionID)
+  }
+
+  async unsubscribe(channel: string, sessionID: string): Promise<void> {
+    const subscriptions = await this.readSubscriptions()
+    const remaining = new Set(subscriptions[channel] ?? [])
+    remaining.delete(sessionID)
+    subscriptions[channel] = [...remaining]
+    await this.store.set("bus/subscriptions", subscriptions)
   }
 
   async subscribers(channel: string): Promise<string[]> {
@@ -121,12 +139,23 @@ export class Bus {
     return ((await this.store.get("bus/subscriptions")) as Subscriptions | undefined) ?? {}
   }
 
-  private checkRate(sessionID: string, now: number): void {
-    const recent = (this.sentAt.get(sessionID) ?? []).filter((t) => now - t < 60_000)
+  private checkRate(sessionID: string, channel: string, now: number): void {
+    const recent = this.recentSends(sessionID, channel, now)
     if (recent.length >= this.limits.ratePerMinute) {
-      throw new RateLimitError(sessionID, this.limits.ratePerMinute)
+      throw new RateLimitError(sessionID, channel, this.limits.ratePerMinute)
     }
-    recent.push(now)
-    this.sentAt.set(sessionID, recent)
+  }
+
+  /** Only a message that reached the transport counts against the cap. */
+  private recordSend(sessionID: string, channel: string, now: number): void {
+    this.sentAt.set(this.rateKey(sessionID, channel), [...this.recentSends(sessionID, channel, now), now])
+  }
+
+  private recentSends(sessionID: string, channel: string, now: number): number[] {
+    return (this.sentAt.get(this.rateKey(sessionID, channel)) ?? []).filter((t) => now - t < 60_000)
+  }
+
+  private rateKey(sessionID: string, channel: string): string {
+    return `${sessionID}\u0000${channel}`
   }
 }

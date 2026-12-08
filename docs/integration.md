@@ -14,7 +14,12 @@ Add it to `~/.config/opencode/opencode.json` (or a project `opencode.json`):
 ```
 
 Options: `transport` (only `"in-process"` in v1), `historyLimit` (default 200),
-`rateLimitPerMinute` (default 10), `maxBodyBytes` (default 8192).
+`rateLimitPerMinute` (default 10, per session and channel), `maxBodyBytes`
+(default 8192, notice included).
+
+Tools: `bus_send`, `bus_inbox`, `bus_subscribe`, `bus_unsubscribe`.
+The session registry is persisted under `bus/registry` and refreshed from
+`session.*` events, so agent-name addressing survives a restart.
 
 ## Live check (two sessions, one workspace)
 
@@ -27,6 +32,7 @@ Options: `transport` (only `"in-process"` in v1), `historyLimit` (default 200),
 6. In B: `bus_inbox({})` lists the message.
 7. In B: `bus_subscribe({ channel: "workers" })`, then from A:
    `bus_send({ channel: "workers", body: "broadcast" })` reaches B.
+   `bus_unsubscribe({ channel: "workers" })` stops it again.
 8. Optional: `bus_send({ to: "<B id>", body: "ping", model: "groq/openai/gpt-oss-120b" })`
    switches B's model before the prompt lands.
 

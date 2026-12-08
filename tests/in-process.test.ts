@@ -40,4 +40,22 @@ describe("in-process transport", () => {
     expect(seen).toEqual(["a", "b", "c"])
     expect((await t.history("workers")).map((m) => m.id)).toEqual(["c", "d"])
   })
+
+  it("keeps every message when publishes race", async () => {
+    const map = new Map<string, unknown>()
+    const store = {
+      get: async (k: string) => {
+        // Read now, return later: all concurrent publishes see the same history.
+        const value = map.get(k)
+        await new Promise((r) => setTimeout(r, 1))
+        return value
+      },
+      set: async (k: string, v: unknown) => void map.set(k, v),
+      remove: async (k: string) => void map.delete(k),
+      scan: async () => ({ entries: [] }),
+    }
+    const t = createInProcessTransport(createStorageStore(store), { historyLimit: 100 })
+    await Promise.all(["a", "b", "c", "d", "e"].map((id) => t.publish("workers", msg(id))))
+    expect((await t.history("workers")).map((m) => m.id)).toEqual(["a", "b", "c", "d", "e"])
+  })
 })

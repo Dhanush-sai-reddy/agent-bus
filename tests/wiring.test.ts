@@ -31,16 +31,29 @@ function fakeContext(options: Record<string, unknown> = {}) {
       transform: async (cb: (editor: any) => void) => cb({ add: (t: any) => tools.push(t) }),
     },
   }
-  return { ctx, tools, prompts, switched }
+  return { ctx, tools, prompts, switched, map }
 }
 
 describe("plugin wiring", () => {
-  it("registers the three bus tools and returns a cleanup", async () => {
+  it("registers the bus tools and returns a cleanup", async () => {
     const { ctx, tools } = fakeContext()
     const cleanup = await plugin.setup(ctx as any)
-    expect(tools.map((t) => t.name)).toEqual(["bus_send", "bus_inbox", "bus_subscribe"])
+    expect(tools.map((t) => t.name)).toEqual([
+      "bus_send",
+      "bus_inbox",
+      "bus_subscribe",
+      "bus_unsubscribe",
+    ])
     expect(typeof cleanup).toBe("function")
     await cleanup?.()
+  })
+
+  it("persists the session registry at startup", async () => {
+    const { ctx, map } = fakeContext()
+    await plugin.setup(ctx as any)
+    expect(map.get("bus/registry")).toEqual([
+      { sessionID: "ses_s1", agent: "builder", title: "Builder" },
+    ])
   })
 
   it("rejects an unsupported transport", async () => {

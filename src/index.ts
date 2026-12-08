@@ -5,7 +5,7 @@ import { Delivery } from "./delivery.js"
 import { Inbox } from "./inbox.js"
 import { applyRegistryEvent, buildRegistry } from "./registry.js"
 import { createStorageStore } from "./store.js"
-import { busInboxTool, busSendTool, busSubscribeTool } from "./tools.js"
+import { busInboxTool, busSendTool, busSubscribeTool, busUnsubscribeTool } from "./tools.js"
 import { createInProcessTransport } from "./transport/in-process.js"
 import { DEFAULT_LIMITS } from "./types.js"
 
@@ -57,6 +57,22 @@ export default Plugin.define({
       registry.set(session.sessionID, session)
     }
 
+    const saved = (await store.get("bus/registry")) as SessionSummary[] | undefined
+    if (Array.isArray(saved)) {
+      for (const session of saved) {
+        if (!registry.has(session.sessionID)) registry.set(session.sessionID, session)
+      }
+    }
+
+    const persistRegistry = async () => {
+      try {
+        await store.set("bus/registry", [...registry.values()])
+      } catch {
+        // Persistence is best effort; the in-memory registry stays authoritative.
+      }
+    }
+    await persistRegistry()
+
     let bus: Bus
     const delivery = new Delivery({
       gateway,
@@ -77,13 +93,17 @@ export default Plugin.define({
           agent: data.agent as string | undefined,
           title: data.title as string | undefined,
         })
+        await persistRegistry()
       }
-    })().catch(() => {})
+    })().catch((error) => {
+      console.error("[agent-bus] session event subscription failed", error)
+    })
 
     await ctx.tool.transform((editor) => {
       editor.add(busSendTool({ bus, delivery, inbox }) as never)
       editor.add(busInboxTool({ inbox, retry: (sessionID) => delivery.retryPending(sessionID) }) as never)
       editor.add(busSubscribeTool({ bus }) as never)
+      editor.add(busUnsubscribeTool({ bus }) as never)
     })
 
     return () => controller.abort()

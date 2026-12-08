@@ -29,7 +29,12 @@ export function applyRegistryEvent(
   const sessionID = event.sessionID
   if (!sessionID) return
   if (event.type === "session.created" || event.type === "session.updated") {
-    registry.set(sessionID, { sessionID, agent: event.agent, title: event.title })
+    const existing = registry.get(sessionID)
+    registry.set(sessionID, {
+      sessionID,
+      agent: event.agent ?? existing?.agent,
+      title: event.title ?? existing?.title,
+    })
   } else if (event.type === "session.deleted") {
     registry.delete(sessionID)
   }

@@ -103,7 +103,8 @@ processes and can never share an in-process emitter.
 4. **Session delivery** (`src/delivery.ts`): resolve recipients to session IDs,
    then `ctx.session.prompt` with `delivery` from the message. Poll `ctx.event`
    for session lifecycle events to keep the session/agent registry fresh.
-5. **Agent tools** (`src/tools.ts`): `bus_send`, `bus_subscribe`, `bus_inbox`.
+5. **Agent tools** (`src/tools.ts`): `bus_send`, `bus_subscribe`, `bus_unsubscribe`,
+   `bus_inbox`.
 6. **Plugin entry** (`src/index.ts`): `Plugin.define({ id: "agent-bus", setup })`.
 
 ### Message envelope

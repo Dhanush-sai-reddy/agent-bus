@@ -46,4 +46,20 @@ describe("Bus", () => {
     expect(map.get("bus/subscriptions")).toEqual({ workers: ["s2"] })
     expect(await bus.subscribers("workers")).toEqual(["s2"])
   })
+
+  it("unsubscribes a session and persists it", async () => {
+    const { bus, map } = setup()
+    const off = await bus.subscribe("workers", "s2")
+    await off()
+    expect(map.get("bus/subscriptions")).toEqual({ workers: [] })
+    expect(await bus.subscribers("workers")).toEqual([])
+  })
+
+  it("unsubscribe is idempotent", async () => {
+    const { bus } = setup()
+    await bus.subscribe("workers", "s2")
+    await bus.unsubscribe("workers", "s2")
+    await bus.unsubscribe("workers", "s2")
+    expect(await bus.subscribers("workers")).toEqual([])
+  })
 })

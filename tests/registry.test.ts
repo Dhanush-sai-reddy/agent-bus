@@ -21,4 +21,23 @@ describe("registry", () => {
     applyRegistryEvent(registry, { type: "session.deleted", sessionID: "s1" } as any)
     expect(registry.has("s1")).toBe(false)
   })
+
+  it("keeps known fields when an update omits them", () => {
+    const registry = new Map()
+    applyRegistryEvent(registry, {
+      type: "session.created",
+      sessionID: "s1",
+      agent: "builder",
+      title: "Builder",
+    } as any)
+    applyRegistryEvent(registry, { type: "session.updated", sessionID: "s1", title: "Renamed" } as any)
+    expect(registry.get("s1")).toEqual({ sessionID: "s1", agent: "builder", title: "Renamed" })
+  })
+
+  it("fills in the agent when a later update provides it", () => {
+    const registry = new Map()
+    applyRegistryEvent(registry, { type: "session.created", sessionID: "s1" } as any)
+    applyRegistryEvent(registry, { type: "session.updated", sessionID: "s1", agent: "reviewer" } as any)
+    expect(registry.get("s1")).toEqual({ sessionID: "s1", agent: "reviewer", title: undefined })
+  })
 })

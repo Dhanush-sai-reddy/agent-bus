@@ -50,7 +50,7 @@ export function busSendTool(deps: {
       return Effect.promise(async () => {
         try {
           const to: BusMessage["to"] = input.to
-            ? input.to.startsWith("ses")
+            ? input.to.startsWith("ses_")
               ? { sessionID: input.to }
               : { agent: input.to }
             : undefined
@@ -122,6 +122,29 @@ export function busInboxTool(deps: {
             )
           }
           return ok(lines.join("\n"))
+        } catch (error) {
+          return ok(errorText(error))
+        }
+      })
+    },
+  }
+}
+
+export function busUnsubscribeTool(deps: { bus: Pick<Bus, "unsubscribe"> }): ToolDefinition {
+  return {
+    name: "bus_unsubscribe",
+    description: "Stop channel messages from being delivered to your session.",
+    input: {
+      type: "object",
+      properties: { channel: { type: "string" } },
+      required: ["channel"],
+      additionalProperties: false,
+    },
+    execute(input, context) {
+      return Effect.promise(async () => {
+        try {
+          await deps.bus.unsubscribe(input.channel, context.sessionID)
+          return ok(`unsubscribed ${context.sessionID} from ${input.channel}`)
         } catch (error) {
           return ok(errorText(error))
         }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { Effect } from "effect"
-import { busInboxTool, busSendTool, busSubscribeTool } from "../src/tools.js"
+import { busInboxTool, busSendTool, busSubscribeTool, busUnsubscribeTool } from "../src/tools.js"
 
 const run = (tool: any, input: any, ctx: any): Promise<{ content: string }> =>
   Effect.runPromise(tool.execute(input, ctx) as Effect.Effect<{ content: string }>)
@@ -57,6 +57,17 @@ describe("bus_send", () => {
     expect(out.content).toContain("delivered to s2")
   })
 
+  it("treats only ses_-prefixed ids as session ids", async () => {
+    const published: any[] = []
+    const tool = busSendTool({
+      bus: { publish: async (i: any) => (published.push(i), { ...i, id: "m1" }) } as any,
+      delivery: { deliver: async () => ({ delivered: [], failed: [] }) } as any,
+      inbox: { append: async () => {} } as any,
+    })
+    await run(tool, { to: "session-helper", body: "x" }, { sessionID: "s1" })
+    expect(published[0].to).toEqual({ agent: "session-helper" })
+  })
+
   it("returns the error text on failure instead of throwing", async () => {
     const tool = busSendTool({
       bus: {
@@ -80,6 +91,18 @@ describe("bus_inbox", () => {
     const out = await run(tool, {}, { sessionID: "s1" })
     expect(out.content).toContain("m1")
     expect(out.content).toContain("hi")
+  })
+})
+
+describe("bus_unsubscribe", () => {
+  it("removes the caller from a channel", async () => {
+    const calls: any[] = []
+    const tool = busUnsubscribeTool({
+      bus: { unsubscribe: async (c: string, s: string) => void calls.push([c, s]) } as any,
+    })
+    const out = await run(tool, { channel: "workers" }, { sessionID: "s1" })
+    expect(calls).toEqual([["workers", "s1"]])
+    expect(out.content).toContain("workers")
   })
 })
 
