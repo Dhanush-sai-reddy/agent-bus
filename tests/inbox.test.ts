@@ -67,4 +67,27 @@ describe("Inbox", () => {
     await inbox.markDelivered("s2", "a")
     expect((await inbox.list("s2")).map((m) => m.id)).toEqual(["b", "c"])
   })
+
+  it("keeps an append and a delivery together when they race", async () => {
+    const map = new Map<string, unknown>()
+    const store = {
+      get: async (k: string) => {
+        // Copy like real storage does: no shared references between reads.
+        const raw = map.get(k)
+        const value = raw === undefined ? undefined : JSON.parse(JSON.stringify(raw))
+        await new Promise((r) => setTimeout(r, 1))
+        return value
+      },
+      set: async (k: string, v: unknown) => void map.set(k, v),
+      remove: async (k: string) => void map.delete(k),
+      scan: async () => ({ entries: [] }),
+    }
+    const inbox = new Inbox(store)
+    await inbox.append("s2", msg("a"))
+    await Promise.all([inbox.append("s2", msg("b")), inbox.markDelivered("s2", "a")])
+    const entries = await inbox.list("s2")
+    expect(entries.map((m) => m.id).sort()).toEqual(["a", "b"])
+    expect(entries.find((m) => m.id === "a")?.deliveredAt).toBeDefined()
+    expect(await inbox.pending("s2")).toEqual([expect.objectContaining({ id: "b" })])
+  })
 })
