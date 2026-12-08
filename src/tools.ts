@@ -12,11 +12,13 @@ export interface ToolDefinition {
   name: string
   description: string
   input: Record<string, unknown>
-  execute(input: any, context: ToolContext): Effect.Effect<{ content: string }>
+  execute(input: any, context: ToolContext): Effect.Effect<{ content: string; output?: unknown }>
 }
 
 const errorText = (error: unknown): string =>
   `error: ${error instanceof Error ? error.message : String(error)}`
+
+const ok = (content: string) => ({ content, output: content })
 
 export function busSendTool(deps: {
   bus: Pick<Bus, "publish">
@@ -75,9 +77,9 @@ export function busSendTool(deps: {
             body: summary,
             delivery: "queue",
           })
-          return { content: summary }
+          return ok(summary)
         } catch (error) {
-          return { content: errorText(error) }
+          return ok(errorText(error))
         }
       })
     },
@@ -106,16 +108,16 @@ export function busInboxTool(deps: {
           if (input.consume) {
             for (const m of messages) await deps.inbox.markDelivered(context.sessionID, m.id)
           }
-          if (messages.length === 0) return { content: "inbox empty" }
+          if (messages.length === 0) return ok("inbox empty")
           const lines = messages.map((m) => `${m.id} [${m.kind}] from ${m.from.sessionID}: ${m.body}`)
           if (retried && retried.failed.length > 0) {
             lines.unshift(
               `retry failed: ${retried.failed.map((f) => `${f.sessionID} (${f.error})`).join(", ")}`,
             )
           }
-          return { content: lines.join("\n") }
+          return ok(lines.join("\n"))
         } catch (error) {
-          return { content: errorText(error) }
+          return ok(errorText(error))
         }
       })
     },
@@ -136,9 +138,9 @@ export function busSubscribeTool(deps: { bus: Pick<Bus, "subscribe"> }): ToolDef
       return Effect.promise(async () => {
         try {
           await deps.bus.subscribe(input.channel, context.sessionID)
-          return { content: `subscribed ${context.sessionID} to ${input.channel}` }
+          return ok(`subscribed ${context.sessionID} to ${input.channel}`)
         } catch (error) {
-          return { content: errorText(error) }
+          return ok(errorText(error))
         }
       })
     },

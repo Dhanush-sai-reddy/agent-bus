@@ -79,5 +79,6 @@ describe("bus_subscribe", () => {
     const out = await run(tool, { channel: "workers" }, { sessionID: "s1" })
     expect(calls).toEqual([["workers", "s1"]])
     expect(out.content).toContain("workers")
+    expect((out as any).output).toContain("workers")
   })
 })
