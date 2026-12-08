@@ -1,4 +1,3 @@
-import { Effect } from "effect"
 import type { Delivery } from "./delivery.js"
 import type { Inbox } from "./inbox.js"
 import type { Bus, PublishInput } from "./bus.js"
@@ -12,13 +11,14 @@ export interface ToolDefinition {
   name: string
   description: string
   input: Record<string, unknown>
-  execute(input: any, context: ToolContext): Effect.Effect<{ content: string; output?: unknown }>
+  options: { codemode: true }
+  execute(input: any, context: ToolContext): Promise<{ content: string }>
 }
 
 const errorText = (error: unknown): string =>
   `error: ${error instanceof Error ? error.message : String(error)}`
 
-const ok = (content: string) => ({ content, output: content })
+const ok = (content: string) => ({ content })
 
 export function busSendTool(deps: {
   bus: Pick<Bus, "publish">
@@ -27,6 +27,7 @@ export function busSendTool(deps: {
 }): ToolDefinition {
   return {
     name: "bus_send",
+    options: { codemode: true },
     description: "Send a message to another agent session or a channel.",
     input: {
       type: "object",
@@ -46,8 +47,7 @@ export function busSendTool(deps: {
       required: ["body"],
       additionalProperties: false,
     },
-    execute(input, context) {
-      return Effect.promise(async () => {
+    async execute(input, context) {
         try {
           const to: BusMessage["to"] = input.to
             ? input.to.startsWith("ses_")
@@ -87,7 +87,6 @@ export function busSendTool(deps: {
         } catch (error) {
           return ok(errorText(error))
         }
-      })
     },
   }
 }
@@ -98,6 +97,7 @@ export function busInboxTool(deps: {
 }): ToolDefinition {
   return {
     name: "bus_inbox",
+    options: { codemode: true },
     description: "List messages in your agent bus inbox.",
     input: {
       type: "object",
@@ -106,8 +106,7 @@ export function busInboxTool(deps: {
       },
       additionalProperties: false,
     },
-    execute(input, context) {
-      return Effect.promise(async () => {
+    async execute(input, context) {
         try {
           const retried = deps.retry ? await deps.retry(context.sessionID) : undefined
           const messages = await deps.inbox.list(context.sessionID)
@@ -125,7 +124,6 @@ export function busInboxTool(deps: {
         } catch (error) {
           return ok(errorText(error))
         }
-      })
     },
   }
 }
@@ -133,6 +131,7 @@ export function busInboxTool(deps: {
 export function busUnsubscribeTool(deps: { bus: Pick<Bus, "unsubscribe"> }): ToolDefinition {
   return {
     name: "bus_unsubscribe",
+    options: { codemode: true },
     description: "Stop channel messages from being delivered to your session.",
     input: {
       type: "object",
@@ -140,15 +139,13 @@ export function busUnsubscribeTool(deps: { bus: Pick<Bus, "unsubscribe"> }): Too
       required: ["channel"],
       additionalProperties: false,
     },
-    execute(input, context) {
-      return Effect.promise(async () => {
+    async execute(input, context) {
         try {
           await deps.bus.unsubscribe(input.channel, context.sessionID)
           return ok(`unsubscribed ${context.sessionID} from ${input.channel}`)
         } catch (error) {
           return ok(errorText(error))
         }
-      })
     },
   }
 }
@@ -156,6 +153,7 @@ export function busUnsubscribeTool(deps: { bus: Pick<Bus, "unsubscribe"> }): Too
 export function busSubscribeTool(deps: { bus: Pick<Bus, "subscribe"> }): ToolDefinition {
   return {
     name: "bus_subscribe",
+    options: { codemode: true },
     description: "Subscribe your session to a channel so its messages are delivered to you.",
     input: {
       type: "object",
@@ -163,15 +161,13 @@ export function busSubscribeTool(deps: { bus: Pick<Bus, "subscribe"> }): ToolDef
       required: ["channel"],
       additionalProperties: false,
     },
-    execute(input, context) {
-      return Effect.promise(async () => {
+    async execute(input, context) {
         try {
           await deps.bus.subscribe(input.channel, context.sessionID)
           return ok(`subscribed ${context.sessionID} to ${input.channel}`)
         } catch (error) {
           return ok(errorText(error))
         }
-      })
     },
   }
 }

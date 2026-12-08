@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { Effect } from "effect"
 import { busInboxTool, busSendTool, busSubscribeTool, busUnsubscribeTool } from "../src/tools.js"
 
 const run = (tool: any, input: any, ctx: any): Promise<{ content: string }> =>
-  Effect.runPromise(tool.execute(input, ctx) as Effect.Effect<{ content: string }>)
+  tool.execute(input, ctx)
 
 describe("bus_send", () => {
   it("publishes and delivers, reporting recipients", async () => {
@@ -107,9 +106,9 @@ describe("bus_unsubscribe", () => {
 })
 
 describe("bus_subscribe", () => {
-  it("returns an Effect from execute", () => {
+  it("returns a promise from execute", () => {
     const tool = busSubscribeTool({ bus: { subscribe: async () => {} } as any })
-    expect(Effect.isEffect(tool.execute({ channel: "c" }, { sessionID: "s1" }))).toBe(true)
+    expect(tool.execute({ channel: "c" }, { sessionID: "s1" })).toBeInstanceOf(Promise)
   })
 
   it("subscribes the caller to a channel", async () => {
@@ -118,6 +117,5 @@ describe("bus_subscribe", () => {
     const out = await run(tool, { channel: "workers" }, { sessionID: "s1" })
     expect(calls).toEqual([["workers", "s1"]])
     expect(out.content).toContain("workers")
-    expect((out as any).output).toContain("workers")
   })
 })
