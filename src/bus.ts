@@ -22,6 +22,7 @@ export interface PublishInput {
   to?: BusMessage["to"]
   replyTo?: string
   delivery?: BusMessage["delivery"]
+  model?: string
 }
 
 type Subscriptions = Record<string, string[]>
@@ -86,6 +87,7 @@ export class Bus {
       kind: input.kind ?? "note",
       body: truncateToBytes(input.body, this.limits.maxBodyBytes),
       delivery: input.delivery ?? "queue",
+      ...(input.model ? { model: input.model } : {}),
     }
     await this.transport.publish(message.channel, message)
     return message

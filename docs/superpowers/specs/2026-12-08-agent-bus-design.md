@@ -152,6 +152,15 @@ interface BusMessage {
    `bus_send({ to: <sender sessionID>, kind: "result", replyTo: <task id>, body })`.
 5. Orchestrator reads its inbox (`bus_inbox`) or subscribes.
 
+### Per-message model routing
+
+`bus_send` accepts an optional `model: "provider/model-id"` (only the first `/`
+splits provider from id). Delivery calls `session.switchModel` on each target
+before `session.prompt`, so an orchestrator can put different workers on
+different providers. The switch persists in the target session and is re-applied
+when a pending message is retried. A malformed reference fails that delivery
+instead of prompting with the wrong model.
+
 ### Loop guard
 
 - A message whose `from` equals its recipient is dropped.

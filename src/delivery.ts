@@ -2,12 +2,31 @@ import { resolveRecipients, type SessionSummary } from "./addressing.js"
 import type { Inbox } from "./inbox.js"
 import type { BusMessage } from "./types.js"
 
+export interface ModelRef {
+  providerID: string
+  id: string
+}
+
+/**
+ * Parse "provider/model-id" into a model reference. Only the first slash
+ * separates the provider, so ids that contain slashes ("groq/openai/gpt-oss-120b")
+ * survive intact.
+ */
+export function parseModelRef(ref: string): ModelRef {
+  const slash = ref.indexOf("/")
+  if (slash <= 0 || slash === ref.length - 1) {
+    throw new Error(`invalid model "${ref}" (expected "provider/model")`)
+  }
+  return { providerID: ref.slice(0, slash), id: ref.slice(slash + 1) }
+}
+
 export interface SessionGateway {
   list(input?: {
     directory?: string
     cursor?: string
     limit?: number
   }): Promise<{ items: SessionSummary[]; cursor: { next?: string } }>
+  switchModel?(input: { sessionID: string; model: ModelRef }): Promise<void>
   prompt(input: {
     sessionID: string
     text: string
@@ -51,12 +70,7 @@ export class Delivery {
       if (sessionID === message.from.sessionID) continue
       await this.deps.inbox.append(sessionID, message)
       try {
-        await this.deps.gateway.prompt({
-          sessionID,
-          text: formatForAgent(message),
-          delivery: message.delivery,
-        })
-        await this.deps.inbox.markDelivered(sessionID, message.id)
+        await this.send(sessionID, message)
         delivered.push(sessionID)
       } catch (error) {
         failed.push({
@@ -76,12 +90,7 @@ export class Delivery {
 
     for (const message of await this.deps.inbox.pending(sessionID)) {
       try {
-        await this.deps.gateway.prompt({
-          sessionID,
-          text: formatForAgent(message),
-          delivery: message.delivery,
-        })
-        await this.deps.inbox.markDelivered(sessionID, message.id)
+        await this.send(sessionID, message)
         delivered.push(sessionID)
       } catch (error) {
         failed.push({
@@ -92,5 +101,21 @@ export class Delivery {
     }
 
     return { delivered, failed }
+  }
+
+  private async send(sessionID: string, message: BusMessage): Promise<void> {
+    if (message.model) {
+      const model = parseModelRef(message.model)
+      if (!this.deps.gateway.switchModel) {
+        throw new Error(`invalid model "${message.model}": gateway cannot switch models`)
+      }
+      await this.deps.gateway.switchModel({ sessionID, model })
+    }
+    await this.deps.gateway.prompt({
+      sessionID,
+      text: formatForAgent(message),
+      delivery: message.delivery,
+    })
+    await this.deps.inbox.markDelivered(sessionID, message.id)
   }
 }

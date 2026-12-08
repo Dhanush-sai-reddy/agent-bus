@@ -48,6 +48,9 @@ export default Plugin.define({
       prompt: async (input: { sessionID: string; text: string; delivery: "steer" | "queue" }) => {
         await ctx.session.prompt({ ...input, metadata: { source: "agent-bus" } })
       },
+      switchModel: async (input: { sessionID: string; model: { providerID: string; id: string } }) => {
+        await ctx.session.switchModel(input as never)
+      },
     }
 
     for (const session of await buildRegistry(gateway, ctx.location.directory)) {

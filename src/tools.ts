@@ -37,6 +37,11 @@ export function busSendTool(deps: {
         kind: { type: "string", enum: ["task", "result", "note", "receipt"] },
         replyTo: { type: "string", description: "Message id this replies to" },
         delivery: { type: "string", enum: ["steer", "queue"], description: "steer = mid-turn, queue = next step boundary" },
+        model: {
+          type: "string",
+          description:
+            'Switch the recipient\'s model before delivering, as "provider/model-id" (e.g. "groq/openai/gpt-oss-120b"). Persists for that session.',
+        },
       },
       required: ["body"],
       additionalProperties: false,
@@ -57,6 +62,7 @@ export function busSendTool(deps: {
             kind: input.kind,
             replyTo: input.replyTo,
             delivery: input.delivery,
+            model: input.model,
           }
           const message = await deps.bus.publish(publish)
           const result = await deps.delivery.deliver(message)

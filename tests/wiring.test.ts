@@ -6,6 +6,7 @@ function fakeContext(options: Record<string, unknown> = {}) {
   const map = new Map<string, unknown>()
   const tools: any[] = []
   const prompts: any[] = []
+  const switched: any[] = []
   const ctx = {
     options,
     location: { directory: "/ws" },
@@ -20,6 +21,7 @@ function fakeContext(options: Record<string, unknown> = {}) {
         data: [{ id: "ses_s1", agent: "builder", title: "Builder" }],
         cursor: {},
       }),
+      switchModel: async (input: any) => void switched.push(input),
       prompt: async (input: any) => void prompts.push(input),
     },
     event: {
@@ -29,7 +31,7 @@ function fakeContext(options: Record<string, unknown> = {}) {
       transform: async (cb: (editor: any) => void) => cb({ add: (t: any) => tools.push(t) }),
     },
   }
-  return { ctx, tools, prompts }
+  return { ctx, tools, prompts, switched }
 }
 
 describe("plugin wiring", () => {
@@ -63,5 +65,21 @@ describe("plugin wiring", () => {
       metadata: { source: "agent-bus" },
     })
     expect(prompts[0].text).toMatch(/^\[agent-bus .+ from=s2 kind=note\] go$/)
+  })
+
+  it("switches the recipient's model before prompting when model is set", async () => {
+    const { ctx, tools, prompts, switched } = fakeContext()
+    await plugin.setup(ctx as any)
+    const send = tools.find((t) => t.name === "bus_send")
+    await Effect.runPromise(
+      send.execute(
+        { to: "ses_s1", body: "go", model: "groq/openai/gpt-oss-120b" },
+        { sessionID: "s2" },
+      ) as Effect.Effect<{ content: string }>,
+    )
+    expect(switched).toEqual([
+      { sessionID: "ses_s1", model: { providerID: "groq", id: "openai/gpt-oss-120b" } },
+    ])
+    expect(prompts.length).toBe(1)
   })
 })

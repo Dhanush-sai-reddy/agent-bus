@@ -8,6 +8,8 @@ export interface BusMessage {
   kind: "task" | "result" | "note" | "receipt"
   body: string
   delivery: "steer" | "queue"
+  /** Switch the recipient's model before prompting, as "provider/model-id". */
+  model?: string
 }
 
 export interface BusTransport {

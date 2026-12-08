@@ -41,6 +41,22 @@ describe("bus_send", () => {
     expect(appended[0][1]).toMatchObject({ kind: "receipt", replyTo: "m1", channel: "workers" })
   })
 
+  it("passes the requested model to the published message", async () => {
+    const published: any[] = []
+    const tool = busSendTool({
+      bus: { publish: async (i: any) => (published.push(i), { ...i, id: "m1" }) } as any,
+      delivery: { deliver: async () => ({ delivered: ["s2"], failed: [] }) } as any,
+      inbox: { append: async () => {} } as any,
+    })
+    const out = await run(
+      tool,
+      { to: "s2", body: "go", model: "groq/openai/gpt-oss-120b" },
+      { sessionID: "s1" },
+    )
+    expect(published[0].model).toBe("groq/openai/gpt-oss-120b")
+    expect(out.content).toContain("delivered to s2")
+  })
+
   it("returns the error text on failure instead of throwing", async () => {
     const tool = busSendTool({
       bus: {

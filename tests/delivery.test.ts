@@ -50,6 +50,46 @@ describe("Delivery", () => {
     expect((await inbox.list("s2")).map((m) => m.id)).toEqual(["a"])
   })
 
+  it("switches the target's model before prompting", async () => {
+    const order: string[] = []
+    const d = new Delivery({
+      gateway: {
+        list: async () => ({ items: [], cursor: {} }),
+        switchModel: async (i) =>
+          void order.push(`switch ${i.sessionID} ${i.model.providerID}/${i.model.id}`),
+        prompt: async () => void order.push("prompt"),
+      },
+      inbox: new Inbox(mem()),
+      registry: async () => [{ sessionID: "s2" }],
+      subscribers: async () => [],
+    })
+    const result = await d.deliver({
+      ...msg("a", { sessionID: "s2" }),
+      model: "groq/openai/gpt-oss-120b",
+    })
+    expect(result.delivered).toEqual(["s2"])
+    expect(order).toEqual(["switch s2 groq/openai/gpt-oss-120b", "prompt"])
+  })
+
+  it("fails the delivery when the model reference is malformed", async () => {
+    const prompts: any[] = []
+    const d = new Delivery({
+      gateway: {
+        list: async () => ({ items: [], cursor: {} }),
+        switchModel: async () => {},
+        prompt: async (i) => void prompts.push(i),
+      },
+      inbox: new Inbox(mem()),
+      registry: async () => [{ sessionID: "s2" }],
+      subscribers: async () => [],
+    })
+    const result = await d.deliver({ ...msg("a", { sessionID: "s2" }), model: "nope" })
+    expect(result.delivered).toEqual([])
+    expect(result.failed[0].sessionID).toBe("s2")
+    expect(result.failed[0].error).toContain("invalid model")
+    expect(prompts).toEqual([])
+  })
+
   it("does not deliver to the sender", async () => {
     const calls: any[] = []
     const d = new Delivery({
@@ -116,5 +156,23 @@ describe("Delivery", () => {
     expect(result.delivered).toEqual(["s2"])
     expect(calls.length).toBe(1)
     expect(await inbox.pending("s2")).toEqual([])
+  })
+
+  it("re-applies the model on retry", async () => {
+    const inbox = new Inbox(mem())
+    await inbox.append("s2", { ...msg("a", { sessionID: "s2" }), model: "groq/llama-4" })
+    const switched: any[] = []
+    const d = new Delivery({
+      gateway: {
+        list: async () => ({ items: [], cursor: {} }),
+        switchModel: async (i) => void switched.push(i),
+        prompt: async () => {},
+      },
+      inbox,
+      registry: async () => [],
+      subscribers: async () => [],
+    })
+    expect((await d.retryPending("s2")).delivered).toEqual(["s2"])
+    expect(switched).toEqual([{ sessionID: "s2", model: { providerID: "groq", id: "llama-4" } }])
   })
 })
