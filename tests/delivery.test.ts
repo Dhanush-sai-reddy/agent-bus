@@ -158,8 +158,31 @@ describe("Delivery", () => {
     expect(await inbox.pending("s2")).toEqual([])
   })
 
-  it("re-applies the model on retry", async () => {
+  it("never prompts a receipt back to its owner on retry", async () => {
     const inbox = new Inbox(mem())
+    await inbox.append("s2", {
+      ...msg("r", { sessionID: "s2" }),
+      kind: "receipt",
+      from: { sessionID: "agent-bus" },
+      body: "sent m1 on default",
+    })
+    const prompts: any[] = []
+    const d = new Delivery({
+      gateway: {
+        list: async () => ({ items: [], cursor: {} }),
+        prompt: async (i) => void prompts.push(i),
+      },
+      inbox,
+      registry: async () => [],
+      subscribers: async () => [],
+    })
+    const result = await d.retryPending("s2")
+    expect(prompts).toEqual([])
+    expect(result.delivered).toEqual([])
+    expect(await inbox.pending("s2")).toEqual([])
+  })
+
+  it("re-applies the model on retry", async () => {    const inbox = new Inbox(mem())
     await inbox.append("s2", { ...msg("a", { sessionID: "s2" }), model: "groq/llama-4" })
     const switched: any[] = []
     const d = new Delivery({

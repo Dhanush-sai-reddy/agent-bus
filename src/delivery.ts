@@ -89,6 +89,12 @@ export class Delivery {
     const failed: { sessionID: string; error: string }[] = []
 
     for (const message of await this.deps.inbox.pending(sessionID)) {
+      // Receipts are durable records for the sender, not prompts: retrying them
+      // would inject the sender's own delivery report as a user turn.
+      if (message.kind === "receipt") {
+        await this.deps.inbox.markDelivered(sessionID, message.id)
+        continue
+      }
       try {
         await this.send(sessionID, message)
         delivered.push(sessionID)
