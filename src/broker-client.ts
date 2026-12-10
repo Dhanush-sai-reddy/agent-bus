@@ -1,0 +1,68 @@
+// Broker client abstraction: local (sync SQLite) or remote (HTTP RPC to a
+// broker server). MCP server depends only on this interface, so the same
+// stdio server works single-machine (default) or cross-machine
+// (AGENT_BUS_URL + AGENT_BUS_TOKEN set).
+import { Broker, resolveBrokerPath, type BrokerSession, type MessageSource } from "./broker.js"
+import type { BusMessage } from "./types.js"
+
+export interface BrokerClient {
+  upsertSession(input: Omit<BrokerSession, "seenAt">): Promise<void>
+  listActiveSessions(): Promise<BrokerSession[]>
+  resolve(input: { to?: BusMessage["to"]; channel: string }): Promise<string[]>
+  insertMessage(message: BusMessage, source: MessageSource): Promise<void>
+  createDeliveries(messageID: string, sessionIDs: readonly string[]): Promise<void>
+  claimDeliveries(sessionID: string): Promise<BusMessage[]>
+  upsertSubscription(channel: string, sessionID: string, active: boolean): Promise<void>
+  close(): Promise<void>
+}
+
+export class LocalBrokerClient implements BrokerClient {
+  constructor(private readonly broker: Broker) {}
+  async upsertSession(input: Omit<BrokerSession, "seenAt">) { this.broker.upsertSession(input) }
+  async listActiveSessions() { return this.broker.listActiveSessions() }
+  async resolve(input: { to?: BusMessage["to"]; channel: string }) { return this.broker.resolve(input) }
+  async insertMessage(message: BusMessage, source: MessageSource) { this.broker.insertMessage(message, source) }
+  async createDeliveries(messageID: string, sessionIDs: readonly string[]) { this.broker.createDeliveries(messageID, sessionIDs) }
+  async claimDeliveries(sessionID: string) { return this.broker.claimDeliveries(sessionID) }
+  async upsertSubscription(channel: string, sessionID: string, active: boolean) { this.broker.upsertSubscription(channel, sessionID, active) }
+  async close() { this.broker.close() }
+}
+
+export class RemoteBrokerClient implements BrokerClient {
+  constructor(
+    private readonly baseUrl: string,
+    private readonly token: string,
+  ) {}
+
+  private async rpc<T>(method: string, args: unknown[]): Promise<T> {
+    const res = await fetch(`${this.baseUrl.replace(/\/$/, "")}/rpc`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-agent-bus-token": this.token },
+      body: JSON.stringify({ method, args }),
+    })
+    if (!res.ok) throw new Error(`broker rpc ${method} failed: HTTP ${res.status} ${await res.text()}`)
+    const body = (await res.json()) as { result?: T; error?: string }
+    if (body.error) throw new Error(`broker rpc ${method} failed: ${body.error}`)
+    return body.result as T
+  }
+
+  upsertSession(input: Omit<BrokerSession, "seenAt">) { return this.rpc<void>("upsertSession", [input]) }
+  listActiveSessions() { return this.rpc<BrokerSession[]>("listActiveSessions", []) }
+  resolve(input: { to?: BusMessage["to"]; channel: string }) { return this.rpc<string[]>("resolve", [input]) }
+  insertMessage(message: BusMessage, source: MessageSource) { return this.rpc<void>("insertMessage", [message, source]) }
+  createDeliveries(messageID: string, sessionIDs: readonly string[]) { return this.rpc<void>("createDeliveries", [messageID, [...sessionIDs]]) }
+  claimDeliveries(sessionID: string) { return this.rpc<BusMessage[]>("claimDeliveries", [sessionID]) }
+  upsertSubscription(channel: string, sessionID: string, active: boolean) { return this.rpc<void>("upsertSubscription", [channel, sessionID, active]) }
+  async close() { /* stateless HTTP client */ }
+}
+
+/** AGENT_BUS_URL set ⇒ remote broker; otherwise the local SQLite broker. */
+export function createBrokerClientFromEnv(): BrokerClient {
+  const url = process.env.AGENT_BUS_URL
+  if (url) {
+    const token = process.env.AGENT_BUS_TOKEN
+    if (!token) throw new Error("AGENT_BUS_TOKEN is required when AGENT_BUS_URL is set (cross-machine mode)")
+    return new RemoteBrokerClient(url, token)
+  }
+  return new LocalBrokerClient(new Broker(resolveBrokerPath()))
+}

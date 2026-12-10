@@ -4,10 +4,11 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod"
-import { Broker, resolveBrokerPath } from "./broker.js"
+import { createBrokerClientFromEnv } from "./broker-client.js"
 import type { BusMessage } from "./types.js"
 
-const broker = new Broker(resolveBrokerPath())
+// Local SQLite broker by default; AGENT_BUS_URL+AGENT_BUS_TOKEN ⇒ remote broker server.
+const broker = createBrokerClientFromEnv()
 const server = new McpServer({ name: "agent-bus", version: "0.1.0" })
 
 const envID = () => process.env.AGENT_BUS_SESSION_ID || undefined
@@ -32,7 +33,7 @@ server.registerTool("bus_register", {
 }, async (a) => {
   const id = identity(a)
   if (!id) return fail("error: sessionID required (pass it or set AGENT_BUS_SESSION_ID)")
-  broker.upsertSession({ sessionID: id.sessionID, agent: a.agent ?? envAgent() })
+  await broker.upsertSession({ sessionID: id.sessionID, agent: a.agent ?? envAgent() })
   return text(`registered ${id.sessionID}`)
 })
 
@@ -40,7 +41,7 @@ server.registerTool("bus_peers", {
   description: "List sessions/peers known to the bus, newest activity first.",
   inputSchema: {},
 }, async () => {
-  const rows = broker.listActiveSessions()
+  const rows = await broker.listActiveSessions()
   if (!rows.length) return text("no sessions")
   return text(rows.map((r) =>
     [r.sessionID, r.agent ? `agent=${r.agent}` : "", r.title ? `"${r.title}"` : "",
@@ -58,18 +59,18 @@ server.registerTool("bus_send", {
 }, async (a) => {
   const id = identity(a)
   if (!id) return fail("error: sessionID required (pass it or set AGENT_BUS_SESSION_ID)")
-  broker.upsertSession({ sessionID: id.sessionID, agent: envAgent() })
+  await broker.upsertSession({ sessionID: id.sessionID, agent: envAgent() })
   const channel = a.channel ?? "default"
   let recipients: string[] = []
   let to: BusMessage["to"]
   if (a.to) {
     // Agent-agnostic routing: exact session id first, then agent name.
-    const byID = broker.resolve({ to: { sessionID: a.to }, channel })
+    const byID = await broker.resolve({ to: { sessionID: a.to }, channel })
     if (byID.length) { recipients = byID; to = { sessionID: a.to } }
-    else { recipients = broker.resolve({ to: { agent: a.to }, channel }); to = { agent: a.to } }
+    else { recipients = await broker.resolve({ to: { agent: a.to }, channel }); to = { agent: a.to } }
     if (!recipients.length) return fail(`error: unknown recipient "${a.to}"`)
   } else {
-    recipients = broker.resolve({ channel })
+    recipients = await broker.resolve({ channel })
   }
   recipients = recipients.filter((r) => r !== id.sessionID)
   const message: BusMessage = {
@@ -80,8 +81,8 @@ server.registerTool("bus_send", {
     ...(a.model ? { model: a.model } : {}),
     ...(a.replyTo ? { replyTo: a.replyTo } : {}),
   }
-  broker.insertMessage(message, "mcp")
-  broker.createDeliveries(message.id, recipients)
+  await broker.insertMessage(message, "mcp")
+  await broker.createDeliveries(message.id, recipients)
   const where = recipients.length ? recipients.join(", ") : "nobody (no subscribers)"
   return text(`queued ${message.id} on ${channel} for ${where}; recipients claim it with bus_inbox`)
 })
@@ -92,8 +93,8 @@ server.registerTool("bus_inbox", {
 }, async (a) => {
   const id = identity(a)
   if (!id) return fail("error: sessionID required (pass it or set AGENT_BUS_SESSION_ID)")
-  broker.upsertSession({ sessionID: id.sessionID, agent: envAgent() })
-  const pending = broker.claimDeliveries(id.sessionID)
+  await broker.upsertSession({ sessionID: id.sessionID, agent: envAgent() })
+  const pending = await broker.claimDeliveries(id.sessionID)
   if (!pending.length) return text("inbox empty")
   return text(pending.map((m) => `${m.id} [${m.kind}] from ${m.from.sessionID}: ${m.body}`).join("\n"))
 })
@@ -105,13 +106,13 @@ for (const [name, mode] of [["bus_subscribe", true], ["bus_unsubscribe", false]]
   }, async (a) => {
     const id = identity(a)
     if (!id) return fail("error: sessionID required (pass it or set AGENT_BUS_SESSION_ID)")
-    broker.upsertSession({ sessionID: id.sessionID, agent: envAgent() })
-    broker.upsertSubscription(a.channel, id.sessionID, mode)
+    await broker.upsertSession({ sessionID: id.sessionID, agent: envAgent() })
+    await broker.upsertSubscription(a.channel, id.sessionID, mode)
     return text(`${mode ? "subscribed" : "unsubscribed"} ${id.sessionID} ${mode ? "to" : "from"} ${a.channel}`)
   })
 }
 
 await server.connect(new StdioServerTransport())
-const shutdown = () => { broker.close(); process.exit(0) }
+const shutdown = async () => { await broker.close(); process.exit(0) }
 process.on("SIGINT", shutdown)
 process.on("SIGTERM", shutdown)
