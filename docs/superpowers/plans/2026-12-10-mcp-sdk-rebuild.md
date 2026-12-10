@@ -28,6 +28,24 @@ Most likely to bite, most likely first — each pinned by a test in its owning t
 4. Poller and `bus_inbox` claiming the same delivery concurrently → exactly-once prompting; already pinned by broker claim tests and `Delivery.retrying` guard — must stay green untouched.
 5. Host closes stdin (client disconnect) → server process exits and releases the SQLite file; pinned by client-test teardown plus the manual smoke in Task 4.
 
+## Probe Findings (2026-12-10, exploratory, uncommitted)
+
+A probe in `src/mcp-server-sdk.ts` + `tests/mcp-sdk-server-proto.test.ts` (left
+uncommitted in the worktree as Round 2 starting material; no config points at
+it) validated the SDK approach end to end — SDK-client round-trip pass,
+Claude Code `claude mcp add` Connected, Codex `codex mcp add` accepted
+(tool call unproven). Two findings are already baked into the tasks below:
+
+1. **Required `sessionID` dead-ends the env fallback.** With
+   `z.string()` schemas, identity-less native calls fail validation (-32602)
+   before any handler/env logic runs. Hence every `sessionID` field above is
+   `.optional()` with env injection in the wrapper (Tasks 1–2).
+   `bus_peers` needs no identity and works as-is.
+2. **`model` on MCP `bus_send` is OpenCode-only advice.** Only plugin
+   delivery honors model switching; for Codex/Claude recipients it must be
+   documented as stored-but-not-applied, and push to external clients
+   remains pull-only (inherent to MCP).
+
 ---
 
 ### Task 1: SDK server factory with the core four tools
