@@ -12,6 +12,8 @@ export interface BusDeps {
   limits?: Limits
   now?: () => number
   newID?: () => string
+  /** Notified after subscriptions change, so adapters can mirror them (e.g. into the broker). */
+  onSubscribe?: (channel: string, sessionID: string, active: boolean) => void | Promise<void>
 }
 
 export interface PublishInput {
@@ -76,6 +78,7 @@ export class Bus {
   private readonly store: JsonStore
   private readonly now: () => number
   private readonly newID: () => string
+  private readonly onSubscribe?: BusDeps["onSubscribe"]
   private readonly sentAt = new Map<string, number[]>()
 
   constructor(deps: BusDeps) {
@@ -84,6 +87,7 @@ export class Bus {
     this.limits = deps.limits ?? DEFAULT_LIMITS
     this.now = deps.now ?? Date.now
     this.newID = deps.newID ?? (() => crypto.randomUUID())
+    this.onSubscribe = deps.onSubscribe
   }
 
   async publish(input: PublishInput): Promise<BusMessage> {
@@ -115,6 +119,7 @@ export class Bus {
     members.add(sessionID)
     subscriptions[channel] = [...members]
     await this.store.set("bus/subscriptions", subscriptions)
+    await this.onSubscribe?.(channel, sessionID, true)
 
     return () => this.unsubscribe(channel, sessionID)
   }
@@ -125,6 +130,7 @@ export class Bus {
     remaining.delete(sessionID)
     subscriptions[channel] = [...remaining]
     await this.store.set("bus/subscriptions", subscriptions)
+    await this.onSubscribe?.(channel, sessionID, false)
   }
 
   async subscribers(channel: string): Promise<string[]> {

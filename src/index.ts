@@ -5,12 +5,15 @@ import { Delivery } from "./delivery.js"
 import { Inbox } from "./inbox.js"
 import { applyRegistryEvent, buildRegistry } from "./registry.js"
 import { createStorageStore } from "./store.js"
+import { Broker, resolveBrokerPath } from "./broker.js"
 import { busInboxTool, busSendTool, busSubscribeTool, busUnsubscribeTool } from "./tools.js"
 import { createInProcessTransport } from "./transport/in-process.js"
+import { SqliteTransport } from "./transport/sqlite.js"
 import { DEFAULT_LIMITS } from "./types.js"
 
 interface AgentBusOptions {
   transport?: string
+  brokerPath?: string
   historyLimit?: number
   rateLimitPerMinute?: number
   maxBodyBytes?: number
@@ -20,9 +23,10 @@ export default Plugin.define({
   id: "agent-bus",
   async setup(ctx) {
     const options = (ctx.options ?? {}) as AgentBusOptions
-    if (options.transport && options.transport !== "in-process") {
+    const transportName = options.transport ?? "in-process"
+    if (transportName !== "in-process" && transportName !== "sqlite") {
       throw new Error(
-        `agent-bus: unsupported transport "${options.transport}" (v1 supports "in-process")`,
+        `agent-bus: unsupported transport "${transportName}" (supported: "in-process", "sqlite")`,
       )
     }
 
@@ -33,7 +37,11 @@ export default Plugin.define({
     }
 
     const store = createStorageStore(ctx.storage)
-    const transport = createInProcessTransport(store, { historyLimit: limits.historyLimit })
+    const broker =
+      transportName === "sqlite" ? new Broker(resolveBrokerPath(options.brokerPath)) : undefined
+    const transport = broker
+      ? new SqliteTransport(broker, { historyLimit: limits.historyLimit })
+      : createInProcessTransport(store, { historyLimit: limits.historyLimit })
     const inbox = new Inbox(store, limits.historyLimit)
     const registry = new Map<string, SessionSummary>()
 
@@ -73,6 +81,20 @@ export default Plugin.define({
     }
     await persistRegistry()
 
+    const mirrorSession = (session: SessionSummary) => {
+      try {
+        broker?.upsertSession({
+          sessionID: session.sessionID,
+          agent: session.agent,
+          title: session.title,
+          workspace: ctx.location.directory,
+        })
+      } catch {
+        // The broker is a mirror for visibility; never break the bus over it.
+      }
+    }
+    for (const session of registry.values()) mirrorSession(session)
+
     let bus: Bus
     const delivery = new Delivery({
       gateway,
@@ -80,7 +102,18 @@ export default Plugin.define({
       registry: async () => [...registry.values()],
       subscribers: (channel) => bus.subscribers(channel),
     })
-    bus = new Bus({ transport, store, limits })
+    bus = new Bus({
+      transport,
+      store,
+      limits,
+      onSubscribe: (channel, sessionID, active) => {
+        try {
+          broker?.upsertSubscription(channel, sessionID, active)
+        } catch {
+          // Mirror only; subscriptions in ctx.storage stay authoritative.
+        }
+      },
+    })
 
     const controller = new AbortController()
     void (async () => {
@@ -94,18 +127,61 @@ export default Plugin.define({
           title: data.title as string | undefined,
         })
         await persistRegistry()
+        const sid = data.sessionID as string | undefined
+        if (sid && broker) {
+          try {
+            if (e.type === "session.deleted") broker.deleteSession(sid)
+            else {
+              const known = registry.get(sid)
+              if (known) mirrorSession(known)
+            }
+          } catch {
+            // Mirror only.
+          }
+        }
       }
     })().catch((error) => {
       console.error("[agent-bus] session event subscription failed", error)
     })
 
     await ctx.tool.transform((editor) => {
-      editor.add(busSendTool({ bus, delivery, inbox }) as never)
-      editor.add(busInboxTool({ inbox, retry: (sessionID) => delivery.retryPending(sessionID) }) as never)
+      editor.add(
+        busSendTool({
+          bus,
+          delivery,
+          inbox,
+          onSend: (sessionID) => mirrorSession({ sessionID, ...registry.get(sessionID) }),
+        }) as never,
+      )
+      editor.add(
+        busInboxTool({
+          inbox,
+          retry: (sessionID) => delivery.retryPending(sessionID),
+          pull: async (sessionID) => {
+            if (!broker) return []
+            mirrorSession({ sessionID, ...registry.get(sessionID) })
+            const pending = broker.pendingDeliveries(sessionID)
+            if (pending.length > 0) {
+              broker.markDeliveries(
+                pending.map((m) => m.id),
+                sessionID,
+              )
+            }
+            return pending
+          },
+        }) as never,
+      )
       editor.add(busSubscribeTool({ bus }) as never)
       editor.add(busUnsubscribeTool({ bus }) as never)
     })
 
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      try {
+        broker?.close()
+      } catch {
+        // Already closed.
+      }
+    }
   },
 })

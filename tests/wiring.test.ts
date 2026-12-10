@@ -89,4 +89,67 @@ describe("plugin wiring", () => {
     ])
     expect(prompts.length).toBe(1)
   })
+
+  it("records sessions and messages in the broker when transport is sqlite", async () => {
+    const { mkdtempSync } = await import("node:fs")
+    const { tmpdir } = await import("node:os")
+    const { join } = await import("node:path")
+    const { Broker } = await import("../src/broker.js")
+    const brokerPath = join(mkdtempSync(join(tmpdir(), "agent-bus-")), "broker.db")
+    const { ctx, tools, prompts } = fakeContext({ transport: "sqlite", brokerPath })
+    const cleanup = await plugin.setup(ctx as any)
+    const send = tools.find((t) => t.name === "bus_send")
+    const out = await send.execute({ to: "ses_s1", body: "via broker" }, { sessionID: "ses_other" })
+    expect(out.content).toContain("delivered to ses_s1")
+    expect(prompts.length).toBe(1)
+    await cleanup?.()
+    const broker = new Broker(brokerPath)
+    expect(broker.listSessions()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ sessionID: "ses_s1", agent: "builder" }),
+        expect.objectContaining({ sessionID: "ses_other" }),
+      ]),
+    )
+    const history = broker.history("default")
+    expect(history).toHaveLength(1)
+    expect(history[0]).toMatchObject({ body: "via broker", from: { sessionID: "ses_other" } })
+    broker.close()
+  })
+
+  it("pulls broker deliveries into the inbox on bus_inbox", async () => {
+    const { mkdtempSync } = await import("node:fs")
+    const { tmpdir } = await import("node:os")
+    const { join } = await import("node:path")
+    const { Broker } = await import("../src/broker.js")
+    const brokerPath = join(mkdtempSync(join(tmpdir(), "agent-bus-")), "broker.db")
+    const seed = new Broker(brokerPath)
+    seed.upsertSession({ sessionID: "ses_s1", agent: "builder" })
+    seed.insertMessage(
+      {
+        id: "ext1",
+        ts: 1,
+        channel: "default",
+        from: { sessionID: "ses_ext" },
+        kind: "task",
+        body: "from outside",
+        delivery: "queue",
+      },
+      "mcp",
+    )
+    seed.createDeliveries("ext1", ["ses_s1"])
+    seed.close()
+    const { ctx, tools, prompts } = fakeContext({ transport: "sqlite", brokerPath })
+    const cleanup = await plugin.setup(ctx as any)
+    const inbox = tools.find((t) => t.name === "bus_inbox")
+    const out = await inbox.execute({}, { sessionID: "ses_s1" })
+    expect(out.content).toContain("ext1")
+    expect(prompts.map((p: any) => p.sessionID)).toEqual(["ses_s1"])
+    const again = await inbox.execute({}, { sessionID: "ses_s1" })
+    expect(again.content).toContain("ext1")
+    expect(prompts.length).toBe(1)
+    await cleanup?.()
+    const broker = new Broker(brokerPath)
+    expect(broker.pendingDeliveries("ses_s1")).toEqual([])
+    broker.close()
+  })
 })

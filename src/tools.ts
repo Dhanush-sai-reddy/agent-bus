@@ -24,6 +24,8 @@ export function busSendTool(deps: {
   bus: Pick<Bus, "publish">
   delivery: Pick<Delivery, "deliver">
   inbox: Pick<Inbox, "append">
+  /** Called with the sender's session id before publishing (e.g. broker heartbeat). */
+  onSend?: (sessionID: string) => void | Promise<void>
 }): ToolDefinition {
   return {
     name: "bus_send",
@@ -64,6 +66,7 @@ export function busSendTool(deps: {
             delivery: input.delivery,
             model: input.model,
           }
+          await deps.onSend?.(context.sessionID)
           const message = await deps.bus.publish(publish)
           const result = await deps.delivery.deliver(message)
           const parts = [`sent ${message.id} on ${message.channel}`]
@@ -94,6 +97,8 @@ export function busSendTool(deps: {
 export function busInboxTool(deps: {
   inbox: Inbox
   retry?: (sessionID: string) => Promise<{ delivered: string[]; failed: { sessionID: string; error: string }[] }>
+  /** Fetch externally queued messages (e.g. broker deliveries) into the inbox before listing. */
+  pull?: (sessionID: string) => Promise<BusMessage[]>
 }): ToolDefinition {
   return {
     name: "bus_inbox",
@@ -108,6 +113,11 @@ export function busInboxTool(deps: {
     },
     async execute(input, context) {
         try {
+          if (deps.pull) {
+            for (const message of await deps.pull(context.sessionID)) {
+              await deps.inbox.append(context.sessionID, message)
+            }
+          }
           const retried = deps.retry ? await deps.retry(context.sessionID) : undefined
           const messages = await deps.inbox.list(context.sessionID)
           if (input.consume) {

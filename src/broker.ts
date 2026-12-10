@@ -1,0 +1,224 @@
+import { DatabaseSync } from "node:sqlite"
+import { homedir } from "node:os"
+import { dirname, join } from "node:path"
+import { mkdirSync } from "node:fs"
+import type { BusMessage } from "./types.js"
+
+/** Broker file location: explicit arg, then $AGENT_BUS_DB, then the default under ~/.local/share. */
+export function resolveBrokerPath(explicit?: string): string {
+  const path =
+    explicit ??
+    process.env.AGENT_BUS_DB ??
+    join(homedir(), ".local/share/opencode/agent-bus/broker.db")
+  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true })
+  return path
+}
+
+export interface BrokerSession {
+  sessionID: string
+  agent?: string
+  title?: string
+  model?: string
+  workspace?: string
+  seenAt: number
+}
+
+export type MessageSource = "plugin" | "mcp"
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS sessions (
+  session_id TEXT PRIMARY KEY,
+  agent TEXT,
+  title TEXT,
+  model TEXT,
+  workspace TEXT,
+  seen_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY,
+  ts INTEGER NOT NULL,
+  channel TEXT NOT NULL,
+  from_session TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  source TEXT NOT NULL,
+  payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS messages_channel_ts ON messages(channel, ts);
+CREATE TABLE IF NOT EXISTS subscriptions (
+  channel TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  PRIMARY KEY (channel, session_id)
+);
+CREATE TABLE IF NOT EXISTS deliveries (
+  message_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  delivered_at INTEGER,
+  PRIMARY KEY (message_id, session_id)
+);
+`
+
+interface SessionRow {
+  session_id: string
+  agent: string | null
+  title: string | null
+  model: string | null
+  workspace: string | null
+  seen_at: number
+}
+
+const toSession = (row: SessionRow): BrokerSession => ({
+  sessionID: row.session_id,
+  agent: row.agent ?? undefined,
+  title: row.title ?? undefined,
+  model: row.model ?? undefined,
+  workspace: row.workspace ?? undefined,
+  seenAt: row.seen_at,
+})
+
+export class Broker {
+  private readonly db: DatabaseSync
+
+  constructor(path: string) {
+    this.db = new DatabaseSync(path)
+    this.db.exec("PRAGMA journal_mode = WAL;")
+    this.db.exec("PRAGMA busy_timeout = 5000;")
+    this.db.exec(SCHEMA)
+  }
+
+  close(): void {
+    this.db.close()
+  }
+
+  upsertSession(input: Omit<BrokerSession, "seenAt">, seenAt: number = Date.now()): void {
+    this.db
+      .prepare(
+        `INSERT INTO sessions (session_id, agent, title, model, workspace, seen_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(session_id) DO UPDATE SET
+           agent = COALESCE(excluded.agent, sessions.agent),
+           title = COALESCE(excluded.title, sessions.title),
+           model = COALESCE(excluded.model, sessions.model),
+           workspace = COALESCE(excluded.workspace, sessions.workspace),
+           seen_at = excluded.seen_at`,
+      )
+      .run(
+        input.sessionID,
+        input.agent ?? null,
+        input.title ?? null,
+        input.model ?? null,
+        input.workspace ?? null,
+        seenAt,
+      )
+  }
+
+  listSessions(): BrokerSession[] {
+    const rows = this.db
+      .prepare("SELECT * FROM sessions ORDER BY seen_at DESC")
+      .all() as unknown as SessionRow[]
+    return rows.map(toSession)
+  }
+
+  deleteSession(sessionID: string): void {
+    this.db.prepare("DELETE FROM sessions WHERE session_id = ?").run(sessionID)
+  }
+
+  insertMessage(message: BusMessage, source: MessageSource): void {
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO messages (id, ts, channel, from_session, kind, source, payload)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        message.id,
+        message.ts,
+        message.channel,
+        message.from.sessionID,
+        message.kind,
+        source,
+        JSON.stringify(message),
+      )
+  }
+
+  history(channel: string, limit: number = 200): BusMessage[] {
+    const rows = this.db
+      .prepare("SELECT payload FROM messages WHERE channel = ? ORDER BY ts DESC, rowid DESC LIMIT ?")
+      .all(channel, limit) as unknown as { payload: string }[]
+    return rows.map((r) => JSON.parse(r.payload) as BusMessage).reverse()
+  }
+
+  recentMessages(limit: number): BusMessage[] {
+    const rows = this.db
+      .prepare("SELECT payload FROM messages ORDER BY ts DESC, rowid DESC LIMIT ?")
+      .all(limit) as unknown as { payload: string }[]
+    return rows.map((r) => JSON.parse(r.payload) as BusMessage)
+  }
+
+  upsertSubscription(channel: string, sessionID: string, active: boolean): void {
+    if (active) {
+      this.db
+        .prepare("INSERT OR IGNORE INTO subscriptions (channel, session_id) VALUES (?, ?)")
+        .run(channel, sessionID)
+    } else {
+      this.db
+        .prepare("DELETE FROM subscriptions WHERE channel = ? AND session_id = ?")
+        .run(channel, sessionID)
+    }
+  }
+
+  subscribers(channel: string): string[] {
+    const rows = this.db
+      .prepare("SELECT session_id FROM subscriptions WHERE channel = ? ORDER BY session_id")
+      .all(channel) as unknown as { session_id: string }[]
+    return rows.map((r) => r.session_id)
+  }
+
+  /** Recipient session ids for a message: direct session, agent name, or channel subscribers. */
+  resolve(input: { to?: BusMessage["to"]; channel: string }): string[] {
+    if (!input.to) return this.subscribers(input.channel)
+    if ("sessionID" in input.to) {
+      const row = this.db
+        .prepare("SELECT session_id FROM sessions WHERE session_id = ?")
+        .get(input.to.sessionID) as unknown as { session_id: string } | undefined
+      return row ? [row.session_id] : []
+    }
+    const rows = this.db
+      .prepare("SELECT session_id FROM sessions WHERE agent = ? ORDER BY session_id")
+      .all(input.to.agent) as unknown as { session_id: string }[]
+    return rows.map((r) => r.session_id)
+  }
+
+  createDeliveries(messageID: string, sessionIDs: readonly string[]): void {
+    const stmt = this.db.prepare(
+      "INSERT OR IGNORE INTO deliveries (message_id, session_id, delivered_at) VALUES (?, ?, NULL)",
+    )
+    for (const sessionID of sessionIDs) stmt.run(messageID, sessionID)
+  }
+
+  pendingDeliveries(sessionID: string): BusMessage[] {
+    const rows = this.db
+      .prepare(
+        `SELECT m.payload FROM deliveries d JOIN messages m ON m.id = d.message_id
+         WHERE d.session_id = ? AND d.delivered_at IS NULL
+         ORDER BY m.ts ASC, m.rowid ASC`,
+      )
+      .all(sessionID) as unknown as { payload: string }[]
+    return rows.map((r) => JSON.parse(r.payload) as BusMessage)
+  }
+
+  markDeliveries(messageIDs: readonly string[], sessionID: string, at: number = Date.now()): void {
+    const stmt = this.db.prepare(
+      "UPDATE deliveries SET delivered_at = ? WHERE message_id = ? AND session_id = ?",
+    )
+    for (const id of messageIDs) stmt.run(at, id, sessionID)
+  }
+
+  counts(): { sessions: number; messages: number; pendingDeliveries: number } {
+    const one = (sql: string) =>
+      (this.db.prepare(sql).get() as unknown as { n: number }).n
+    return {
+      sessions: one("SELECT COUNT(*) AS n FROM sessions"),
+      messages: one("SELECT COUNT(*) AS n FROM messages"),
+      pendingDeliveries: one("SELECT COUNT(*) AS n FROM deliveries WHERE delivered_at IS NULL"),
+    }
+  }
+}
