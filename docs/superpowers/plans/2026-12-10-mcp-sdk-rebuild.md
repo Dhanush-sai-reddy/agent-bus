@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Keep the broker core (`src/broker.ts`: sessions/messages/subscriptions/deliveries) and tool names/texts unchanged: `bus_register`, `bus_peers`, `bus_send`, `bus_inbox`, `bus_subscribe`, `bus_unsubscribe`.
-- Identity: per-call `sessionID` argument wins; fallback is `opts.defaultSessionID`, then `process.env.AGENT_BUS_SESSION_ID`. Neither present ⇒ tool error `error: sessionID is required`, never a hang or crash.
+- Identity: per-call `sessionID` argument wins; fallback is `opts.defaultSessionID`, then `process.env.AGENT_BUS_SESSION_ID` (with `AGENT_BUS_AGENT` as the default agent name for registration). Neither present ⇒ tool error `error: sessionID is required`, never a hang or crash. Recipient resolution is exact-id first, then agent name — no `ses_` prefix heuristic in the MCP layer (probe v2 finding).
 - Honest framing stays: external→OpenCode pushes via the plugin poller; OpenCode→external is pull-only via `bus_inbox` (inherent to MCP — a server cannot inject a prompt into a client's model context). Docs must keep saying this.
 - No web dashboard. No new tools. No broker schema changes.
 - Timing: this rebuild is the CodeUnited Round 2 build (19–22 Dec) per the hackathon session's framing. Plan now; implement in that window unless the user explicitly moves it earlier.
@@ -45,6 +45,14 @@ Claude Code `claude mcp add` Connected, Codex `codex mcp add` accepted
    delivery honors model switching; for Codex/Claude recipients it must be
    documented as stored-but-not-applied, and push to external clients
    remains pull-only (inherent to MCP).
+
+Probe v2 (same day, also uncommitted): rewrote the probe as a smaller
+all-in-one SDK server (117 lines, direct Broker handlers, no OpenCode
+imports) — exact-id-first resolution with no `ses_` heuristic, optional
+`sessionID` everywhere, `AGENT_BUS_SESSION_ID`/`AGENT_BUS_AGENT` env
+identity, generic ids (`codex-main`, `claude-main`) tested across two
+client processes, Claude Code health check Connected. Tasks 1–2 absorb
+v2 wholesale; its tests become the starting point for `tests/mcp.test.ts`.
 
 ---
 
