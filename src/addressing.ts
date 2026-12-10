@@ -4,6 +4,7 @@ export interface SessionSummary {
   sessionID: string
   agent?: string
   title?: string
+  updatedAt?: number
 }
 
 export class AmbiguousRecipientError extends Error {

@@ -106,7 +106,7 @@ export function createWebServer(broker: Broker, opts: WebOptions = {}): Server {
         return
       }
       const state = {
-        sessions: broker.listSessions(),
+        sessions: broker.listActiveSessions(),
         messages: broker.recentMessages(messageLimit),
         subscriptions: broker.listSubscriptions(),
         counts: broker.counts(),

@@ -118,6 +118,11 @@ export class Broker {
     return rows.map(toSession)
   }
 
+  /** Sessions seen within the window; the peer/dashboard view of "active". */
+  listActiveSessions(withinMs: number = 15 * 60_000, now: number = Date.now()): BrokerSession[] {
+    return this.listSessions().filter((s) => now - s.seenAt <= withinMs)
+  }
+
   deleteSession(sessionID: string): void {
     this.db.prepare("DELETE FROM sessions WHERE session_id = ?").run(sessionID)
   }

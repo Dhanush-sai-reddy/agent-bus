@@ -21,7 +21,8 @@ async function listen(broker: Broker, token?: string) {
 
 function seeded() {
   const broker = new Broker(":memory:")
-  broker.upsertSession({ sessionID: "ses_a", agent: "build", title: "Alpha", model: "groq/x" }, 1000)
+  broker.upsertSession({ sessionID: "ses_a", agent: "build", title: "Alpha", model: "groq/x" }, Date.now())
+  broker.upsertSession({ sessionID: "ses_old", agent: "build", title: "Ancient" }, 1000)
   broker.upsertSubscription("workers", "ses_a", true)
   broker.insertMessage(
     {
@@ -60,7 +61,7 @@ describe("web dashboard", () => {
     expect(state.messages).toHaveLength(1)
     expect(state.messages[0]).toMatchObject({ id: "m1", channel: "workers", body: expect.stringContaining("hello") })
     expect(state.subscriptions).toEqual([{ channel: "workers", sessionID: "ses_a" }])
-    expect(state.counts).toMatchObject({ sessions: 1, messages: 1 })
+    expect(state.counts).toMatchObject({ sessions: 2, messages: 1 })
   })
 
   it("requires the token when one is configured", async () => {

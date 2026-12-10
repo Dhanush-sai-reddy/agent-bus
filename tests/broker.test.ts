@@ -93,6 +93,15 @@ describe("Broker", () => {
     b.close()
   })
 
+  it("lists only sessions seen within the active window", () => {
+    const b = new Broker(":memory:")
+    b.upsertSession({ sessionID: "ses_new" }, 10_000)
+    b.upsertSession({ sessionID: "ses_old" }, 1_000)
+    expect(b.listActiveSessions(5_000, 12_000).map((s) => s.sessionID)).toEqual(["ses_new"])
+    expect(b.listSessions().map((s) => s.sessionID)).toEqual(["ses_new", "ses_old"])
+    b.close()
+  })
+
   it("reports counts", () => {
     const b = new Broker(":memory:")
     b.upsertSession({ sessionID: "ses_a" }, 1)

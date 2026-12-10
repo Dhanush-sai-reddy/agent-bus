@@ -49,7 +49,12 @@ export default Plugin.define({
       list: async (input?: { directory?: string; cursor?: string; limit?: number }) => {
         const page = await ctx.session.list(input)
         return {
-          items: page.data.map((s) => ({ sessionID: s.id, agent: s.agent, title: s.title })),
+          items: page.data.map((s) => ({
+            sessionID: s.id,
+            agent: s.agent,
+            title: s.title,
+            updatedAt: (s as any).time?.updated as number | undefined,
+          })),
           cursor: { next: page.cursor.next ?? undefined },
         }
       },
@@ -61,7 +66,8 @@ export default Plugin.define({
       },
     }
 
-    for (const session of await buildRegistry(gateway, ctx.location.directory)) {
+    const directSessions = await buildRegistry(gateway, ctx.location.directory)
+    for (const session of directSessions) {
       registry.set(session.sessionID, session)
     }
 
@@ -81,19 +87,25 @@ export default Plugin.define({
     }
     await persistRegistry()
 
-    const mirrorSession = (session: SessionSummary) => {
+    const mirrorSession = (session: SessionSummary, seenAt?: number) => {
       try {
-        broker?.upsertSession({
-          sessionID: session.sessionID,
-          agent: session.agent,
-          title: session.title,
-          workspace: ctx.location.directory,
-        })
+        broker?.upsertSession(
+          {
+            sessionID: session.sessionID,
+            agent: session.agent,
+            title: session.title,
+            workspace: ctx.location.directory,
+          },
+          seenAt ?? session.updatedAt ?? Date.now(),
+        )
       } catch {
         // The broker is a mirror for visibility; never break the bus over it.
       }
     }
-    for (const session of registry.values()) mirrorSession(session)
+    // Only sessions from the live list are mirrored (with their real updated
+    // times); saved-registry-only entries are historical and stay out of the
+    // broker's peer view.
+    for (const session of directSessions) mirrorSession(session)
 
     let bus: Bus
     const delivery = new Delivery({
@@ -150,7 +162,7 @@ export default Plugin.define({
           bus,
           delivery,
           inbox,
-          onSend: (sessionID) => mirrorSession({ sessionID, ...registry.get(sessionID) }),
+          onSend: (sessionID) => mirrorSession({ sessionID, ...registry.get(sessionID) }, Date.now()),
         }) as never,
       )
       editor.add(
@@ -159,7 +171,7 @@ export default Plugin.define({
           retry: (sessionID) => delivery.retryPending(sessionID),
           pull: async (sessionID) => {
             if (!broker) return []
-            mirrorSession({ sessionID, ...registry.get(sessionID) })
+            mirrorSession({ sessionID, ...registry.get(sessionID) }, Date.now())
             const pending = broker.pendingDeliveries(sessionID)
             if (pending.length > 0) {
               broker.markDeliveries(

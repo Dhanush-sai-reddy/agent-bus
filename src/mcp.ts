@@ -129,7 +129,7 @@ function callTool(broker: Broker, name: string, args: Record<string, any>): unkn
       return toolText(`registered ${args.sessionID}`)
     }
     case "bus_peers": {
-      const sessions = broker.listSessions()
+      const sessions = broker.listActiveSessions()
       return toolText(sessions.length === 0 ? "no sessions" : sessions.map(sessionLine).join("\n"))
     }
     case "bus_send": {
