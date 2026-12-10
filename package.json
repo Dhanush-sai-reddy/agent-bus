@@ -9,8 +9,7 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "mcp": "tsx src/mcp-server.ts",
-    "web": "tsx src/web.ts"
+    "mcp": "tsx src/mcp-server.ts"
   },
   "keywords": [],
   "license": "MIT",

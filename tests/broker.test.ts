@@ -102,6 +102,18 @@ describe("Broker", () => {
     b.close()
   })
 
+  it("claims deliveries exactly once, atomically", () => {
+    const b = new Broker(":memory:")
+    b.insertMessage(msg("m1"), "mcp")
+    b.insertMessage(msg("m2"), "mcp")
+    b.createDeliveries("m1", ["ses_b"])
+    b.createDeliveries("m2", ["ses_b", "ses_c"])
+    expect(b.claimDeliveries("ses_b").map((m) => m.id)).toEqual(["m1", "m2"])
+    expect(b.claimDeliveries("ses_b")).toEqual([])
+    expect(b.pendingDeliveries("ses_c").map((m) => m.id)).toEqual(["m2"])
+    b.close()
+  })
+
   it("reports counts", () => {
     const b = new Broker(":memory:")
     b.upsertSession({ sessionID: "ses_a" }, 1)

@@ -3,6 +3,7 @@ import type { SessionSummary } from "./addressing.js"
 import { Bus } from "./bus.js"
 import { Delivery } from "./delivery.js"
 import { Inbox } from "./inbox.js"
+import { startBrokerPoller } from "./poller.js"
 import { applyRegistryEvent, buildRegistry } from "./registry.js"
 import { createStorageStore } from "./store.js"
 import { Broker, resolveBrokerPath } from "./broker.js"
@@ -14,6 +15,7 @@ import { DEFAULT_LIMITS } from "./types.js"
 interface AgentBusOptions {
   transport?: string
   brokerPath?: string
+  pollIntervalMs?: number
   historyLimit?: number
   rateLimitPerMinute?: number
   maxBodyBytes?: number
@@ -187,8 +189,24 @@ export default Plugin.define({
       editor.add(busUnsubscribeTool({ bus }) as never)
     })
 
+    // Bus prompt for externally queued mail: MCP/other-process messages are
+    // claimed from the broker and prompted into their sessions, so delivery
+    // does not wait for the recipient to call bus_inbox.
+    const stopPoller = broker
+      ? startBrokerPoller(
+          {
+            broker,
+            inbox,
+            deliverPending: (sessionID) => delivery.retryPending(sessionID),
+            sessions: () => [...registry.keys()],
+          },
+          options.pollIntervalMs ?? 3000,
+        )
+      : undefined
+
     return () => {
       controller.abort()
+      stopPoller?.()
       try {
         broker?.close()
       } catch {

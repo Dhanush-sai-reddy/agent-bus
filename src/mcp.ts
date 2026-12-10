@@ -117,6 +117,11 @@ function sessionLine(s: BrokerSession): string {
 }
 
 function callTool(broker: Broker, name: string, args: Record<string, any>): unknown {
+  // Zero-setup default: AGENT_BUS_SESSION_ID supplies the caller's identity
+  // when the host/MCP client does not pass one per call.
+  if (!args.sessionID && process.env.AGENT_BUS_SESSION_ID) {
+    args = { ...args, sessionID: process.env.AGENT_BUS_SESSION_ID }
+  }
   switch (name) {
     case "bus_register": {
       if (typeof args.sessionID !== "string" || !args.sessionID) return fail("error: sessionID is required")

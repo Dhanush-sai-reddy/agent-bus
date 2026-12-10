@@ -94,6 +94,20 @@ describe("agent-bus MCP", () => {
     broker.close()
   })
 
+  it("falls back to AGENT_BUS_SESSION_ID when a call omits sessionID", () => {
+    const { broker } = setup()
+    const prev = process.env.AGENT_BUS_SESSION_ID
+    process.env.AGENT_BUS_SESSION_ID = "ses_env"
+    try {
+      expect(text(call(broker, "bus_register"))).toContain("ses_env")
+      expect(text(call(broker, "bus_peers"))).toContain("ses_env")
+    } finally {
+      if (prev === undefined) delete process.env.AGENT_BUS_SESSION_ID
+      else process.env.AGENT_BUS_SESSION_ID = prev
+    }
+    broker.close()
+  })
+
   it("returns null for notifications and errors for unknown methods", () => {
     const { broker } = setup()
     expect(handleRpc(broker, { jsonrpc: "2.0", method: "notifications/initialized" })).toBeNull()

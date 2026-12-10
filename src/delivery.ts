@@ -52,6 +52,7 @@ export interface DeliveryResult {
 
 export class Delivery {
   private readonly deps: DeliveryDeps
+  private readonly retrying = new Set<string>()
 
   constructor(deps: DeliveryDeps) {
     this.deps = deps
@@ -85,28 +86,36 @@ export class Delivery {
 
   /** Re-attempt messages left pending by an earlier failed delivery. */
   async retryPending(sessionID: string): Promise<DeliveryResult> {
-    const delivered: string[] = []
-    const failed: { sessionID: string; error: string }[] = []
+    // One retry loop per session at a time: the broker poller and bus_inbox
+    // both drive this, and overlapping loops would prompt the same message twice.
+    if (this.retrying.has(sessionID)) return { delivered: [], failed: [] }
+    this.retrying.add(sessionID)
+    try {
+      const delivered: string[] = []
+      const failed: { sessionID: string; error: string }[] = []
 
-    for (const message of await this.deps.inbox.pending(sessionID)) {
-      // Receipts are durable records for the sender, not prompts: retrying them
-      // would inject the sender's own delivery report as a user turn.
-      if (message.kind === "receipt") {
-        await this.deps.inbox.markDelivered(sessionID, message.id)
-        continue
+      for (const message of await this.deps.inbox.pending(sessionID)) {
+        // Receipts are durable records for the sender, not prompts: retrying them
+        // would inject the sender's own delivery report as a user turn.
+        if (message.kind === "receipt") {
+          await this.deps.inbox.markDelivered(sessionID, message.id)
+          continue
+        }
+        try {
+          await this.send(sessionID, message)
+          delivered.push(sessionID)
+        } catch (error) {
+          failed.push({
+            sessionID,
+            error: error instanceof Error ? error.message : String(error),
+          })
+        }
       }
-      try {
-        await this.send(sessionID, message)
-        delivered.push(sessionID)
-      } catch (error) {
-        failed.push({
-          sessionID,
-          error: error instanceof Error ? error.message : String(error),
-        })
-      }
+
+      return { delivered, failed }
+    } finally {
+      this.retrying.delete(sessionID)
     }
-
-    return { delivered, failed }
   }
 
   private async send(sessionID: string, message: BusMessage): Promise<void> {

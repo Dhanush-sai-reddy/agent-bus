@@ -140,10 +140,14 @@ describe("plugin wiring", () => {
     seed.close()
     const { ctx, tools, prompts } = fakeContext({ transport: "sqlite", brokerPath })
     const cleanup = await plugin.setup(ctx as any)
+    // The broker poller claims and prompts without any bus_inbox call.
+    for (let i = 0; i < 200 && prompts.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    expect(prompts.map((p: any) => p.sessionID)).toEqual(["ses_s1"])
     const inbox = tools.find((t) => t.name === "bus_inbox")
     const out = await inbox.execute({}, { sessionID: "ses_s1" })
     expect(out.content).toContain("ext1")
-    expect(prompts.map((p: any) => p.sessionID)).toEqual(["ses_s1"])
     const again = await inbox.execute({}, { sessionID: "ses_s1" })
     expect(again.content).toContain("ext1")
     expect(prompts.length).toBe(1)

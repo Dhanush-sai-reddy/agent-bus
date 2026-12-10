@@ -217,6 +217,30 @@ export class Broker {
     return rows.map((r) => JSON.parse(r.payload) as BusMessage)
   }
 
+  /**
+   * Atomically claim all pending deliveries for a session: returns them and
+   * marks them delivered in one transaction, so two pollers (or a poller and
+   * a bus_inbox pull) in different processes cannot prompt twice.
+   */
+  claimDeliveries(sessionID: string, at: number = Date.now()): BusMessage[] {
+    this.db.exec("BEGIN IMMEDIATE")
+    try {
+      const pending = this.pendingDeliveries(sessionID)
+      if (pending.length > 0) {
+        this.markDeliveries(
+          pending.map((m) => m.id),
+          sessionID,
+          at,
+        )
+      }
+      this.db.exec("COMMIT")
+      return pending
+    } catch (error) {
+      this.db.exec("ROLLBACK")
+      throw error
+    }
+  }
+
   markDeliveries(messageIDs: readonly string[], sessionID: string, at: number = Date.now()): void {
     const stmt = this.db.prepare(
       "UPDATE deliveries SET delivered_at = ? WHERE message_id = ? AND session_id = ?",

@@ -182,6 +182,34 @@ describe("Delivery", () => {
     expect(await inbox.pending("s2")).toEqual([])
   })
 
+  it("does not prompt twice when retries overlap", async () => {
+    const inbox = new Inbox(mem())
+    await inbox.append("s2", msg("a", { sessionID: "s2" }))
+    const prompts: any[] = []
+    let release!: () => void
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
+    const d = new Delivery({
+      gateway: {
+        list: async () => ({ items: [], cursor: {} }),
+        prompt: async (i) => {
+          prompts.push(i)
+          await gate
+        },
+      },
+      inbox,
+      registry: async () => [],
+      subscribers: async () => [],
+    })
+    const first = d.retryPending("s2")
+    const second = d.retryPending("s2")
+    release()
+    await Promise.all([first, second])
+    expect(prompts.length).toBe(1)
+    expect(await inbox.pending("s2")).toEqual([])
+  })
+
   it("re-applies the model on retry", async () => {    const inbox = new Inbox(mem())
     await inbox.append("s2", { ...msg("a", { sessionID: "s2" }), model: "groq/llama-4" })
     const switched: any[] = []

@@ -1,6 +1,8 @@
 # Agent Bus Broker, MCP, and Web Dashboard — Short Design
 
 Date: 2026-12-10. Status: approved by delegation ("whatever your wish" on SQLite).
+Update: web dashboard dropped by user request ("no web shit") — broker +
+MCP + plugin poller only. `src/web.ts` removed; do not re-add without asking.
 
 ## Intent
 
