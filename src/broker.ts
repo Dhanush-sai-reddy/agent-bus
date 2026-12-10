@@ -172,6 +172,13 @@ export class Broker {
     return rows.map((r) => r.session_id)
   }
 
+  listSubscriptions(): { channel: string; sessionID: string }[] {
+    const rows = this.db
+      .prepare("SELECT channel, session_id FROM subscriptions ORDER BY channel, session_id")
+      .all() as unknown as { channel: string; session_id: string }[]
+    return rows.map((r) => ({ channel: r.channel, sessionID: r.session_id }))
+  }
+
   /** Recipient session ids for a message: direct session, agent name, or channel subscribers. */
   resolve(input: { to?: BusMessage["to"]; channel: string }): string[] {
     if (!input.to) return this.subscribers(input.channel)
