@@ -16,7 +16,7 @@
 - Identity: per-call `sessionID` argument wins; fallback is `opts.defaultSessionID`, then `process.env.AGENT_BUS_SESSION_ID` (with `AGENT_BUS_AGENT` as the default agent name for registration). Neither present ⇒ tool error `error: sessionID is required`, never a hang or crash. Recipient resolution is exact-id first, then agent name — no `ses_` prefix heuristic in the MCP layer (probe v2 finding).
 - Honest framing stays: external→OpenCode pushes via the plugin poller; OpenCode→external is pull-only via `bus_inbox` (inherent to MCP — a server cannot inject a prompt into a client's model context). Docs must keep saying this.
 - No web dashboard. No new tools. No broker schema changes.
-- Timing: this rebuild is the CodeUnited Round 2 build (19–22 Dec) per the hackathon session's framing. Plan now; implement in that window unless the user explicitly moves it earlier.
+- Timing: SDK rebuild implemented early by user override (2026-12-10, commit `594ef6e`). Round 2 event build is now locked to option (c) by user decision: cross-machine broker transport — authenticated network broker service replacing shared local SQLite file access, MCP surface unchanged (same 6 tools, same stdio server; broker becomes remote), demo across two real hosts with a real network hop. Wake bridge (b) is future scope. A separate spec+plan for (c) is written at Round 2 scoping; the Round 1 PDF (due 17 Dec) claims exactly this scope.
 
 ## Review Focus
 
