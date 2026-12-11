@@ -250,8 +250,12 @@ export class Broker {
     return rows.map((r) => r.sender_id)
   }
 
-  /** True when sender may deliver to recipient (allow-all when unconfigured). */
+  /**
+   * True when sender may deliver to recipient (allow-all when unconfigured).
+   * Self-delivery (receipts/system notes to own session) is always allowed.
+   */
   isAllowlisted(recipientID: string, senderID: string): boolean {
+    if (recipientID === senderID) return true
     const allow = this.getAllowlist(recipientID)
     return allow === null || allow.includes(senderID)
   }
@@ -319,6 +323,17 @@ export class Broker {
       throw e
     }
     return { created, rejected }
+  }
+
+  /** Recent messages delivered (or pending) to a session, newest first — inbox listing parity with legacy storage inbox (includes already-delivered). */
+  listSessionMessages(sessionID: string, limit: number = 200): BusMessage[] {
+    const rows = this.db
+      .prepare(
+        `SELECT m.payload, m.source FROM deliveries d JOIN messages m ON m.id = d.message_id
+         WHERE d.session_id = ? ORDER BY m.ts DESC, m.rowid DESC LIMIT ?`,
+      )
+      .all(sessionID, limit) as unknown as { payload: string; source: "plugin" | "mcp" }[]
+    return rows.map((r) => ({ ...(JSON.parse(r.payload) as BusMessage), source: r.source }))
   }
 
   pendingDeliveries(sessionID: string): BusMessage[] {

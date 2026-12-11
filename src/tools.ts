@@ -1,3 +1,4 @@
+import type { BrokerClient } from "./broker-client.js"
 import type { Delivery } from "./delivery.js"
 import type { Inbox } from "./inbox.js"
 import type { Bus, PublishInput } from "./bus.js"
@@ -26,6 +27,8 @@ export function busSendTool(deps: {
   inbox: Pick<Inbox, "append">
   /** Called with the sender's session id before publishing (e.g. broker heartbeat). */
   onSend?: (sessionID: string) => void | Promise<void>
+  /** Broker-mode receipt enqueue (message row + self delivery). Falls back to inbox.append. */
+  enqueueReceipt?: (sessionID: string, message: BusMessage) => Promise<void>
 }): ToolDefinition {
   return {
     name: "bus_send",
@@ -75,7 +78,7 @@ export function busSendTool(deps: {
             parts.push(`failed: ${result.failed.map((f) => `${f.sessionID} (${f.error})`).join(", ")}`)
           }
           const summary = parts.join("; ")
-          await deps.inbox.append(context.sessionID, {
+          const receiptMsg: BusMessage = {
             id: `${message.id}-receipt`,
             ts: Date.now(),
             channel: message.channel,
@@ -85,7 +88,9 @@ export function busSendTool(deps: {
             kind: "receipt",
             body: summary,
             delivery: "queue",
-          })
+          }
+          if (deps.enqueueReceipt) await deps.enqueueReceipt(context.sessionID, receiptMsg)
+          else await deps.inbox.append(context.sessionID, receiptMsg)
           return ok(summary)
         } catch (error) {
           return ok(errorText(error))
@@ -99,6 +104,8 @@ export function busInboxTool(deps: {
   retry?: (sessionID: string) => Promise<{ delivered: string[]; failed: { sessionID: string; error: string }[] }>
   /** Fetch externally queued messages (e.g. broker deliveries) into the inbox before listing. */
   pull?: (sessionID: string) => Promise<BusMessage[]>
+  /** Broker-mode: pending reads/marks go straight to the broker (single store). */
+  brokerClient?: Pick<BrokerClient, "pendingDeliveries" | "markDeliveries" | "listSessionMessages">
 }): ToolDefinition {
   return {
     name: "bus_inbox",
@@ -113,6 +120,20 @@ export function busInboxTool(deps: {
     },
     async execute(input, context) {
         try {
+          if (deps.brokerClient) {
+            const retried = deps.retry ? await deps.retry(context.sessionID) : undefined
+            // Listing parity with legacy storage inbox: includes already-delivered.
+            const messages = await deps.brokerClient.listSessionMessages(context.sessionID)
+            if (input.consume && messages.length) {
+              await deps.brokerClient.markDeliveries(messages.map((m) => m.id), context.sessionID)
+            }
+            if (messages.length === 0) return ok("inbox empty")
+            const lines = messages.map((m) => `${m.id} [${m.kind}] from ${m.from.sessionID}: ${m.body}`)
+            if (retried && retried.failed.length > 0) {
+              lines.unshift(`retry failed: ${retried.failed.map((f) => `${f.sessionID} (${f.error})`).join(", ")}`)
+            }
+            return ok(lines.join("\n"))
+          }
           if (deps.pull) {
             for (const message of await deps.pull(context.sessionID)) {
               await deps.inbox.append(context.sessionID, message)

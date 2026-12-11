@@ -1,5 +1,10 @@
 import type { BusMessage, BusTransport, JsonStore } from "../types.js"
 
+/**
+ * Legacy in-process transport (storage-backed history).
+ * Retained as a unit-test double; the plugin no longer wires it (R1:
+ * plugin is always broker-backed via BrokerTransport).
+ */
 export function createInProcessTransport(
   store: JsonStore,
   opts: { historyLimit?: number } = {},
@@ -36,9 +41,7 @@ export function createInProcessTransport(
       const set = listeners.get(channel) ?? new Set()
       set.add(handler)
       listeners.set(channel, set)
-      return () => {
-        set.delete(handler)
-      }
+      return () => { set.delete(handler) }
     },
     async history(channel, limit) {
       const existing = await readHistory(channel)

@@ -8,9 +8,9 @@ import { applyRegistryEvent, buildRegistry } from "./registry.js"
 import { createStorageStore } from "./store.js"
 import { Broker, resolveBrokerPath } from "./broker.js"
 import { busInboxTool, busSendTool, busSubscribeTool, busUnsubscribeTool } from "./tools.js"
-import { resolveSteeringMode, type SteeringMode } from "./steering.js"
-import { createInProcessTransport } from "./transport/in-process.js"
-import { SqliteTransport } from "./transport/sqlite.js"
+import { LocalBrokerClient } from "./broker-client.js"
+import type { SteeringMode } from "./steering.js"
+import { BrokerTransport } from "./transport/broker.js"
 import { DEFAULT_LIMITS } from "./types.js"
 
 interface AgentBusOptions {
@@ -44,11 +44,15 @@ export default Plugin.define({
     }
 
     const store = createStorageStore(ctx.storage)
-    const broker =
-      transportName === "sqlite" ? new Broker(resolveBrokerPath(options.brokerPath)) : undefined
-    const transport = broker
-      ? new SqliteTransport(broker, { historyLimit: limits.historyLimit })
-      : createInProcessTransport(store, { historyLimit: limits.historyLimit })
+    // R1 unification: plugin is always broker-backed (local SQLite adapter
+    // via BrokerClient). "in-process" remains accepted as a legacy alias
+    // and now also uses the local broker — ctx.storage keeps registry only.
+    if (transportName === "in-process") {
+      console.warn("[agent-bus] transport 'in-process' deprecated: using local broker store (re-subscribe after upgrade; see README)")
+    }
+    const broker = new Broker(resolveBrokerPath(options.brokerPath))
+    const brokerClient = new LocalBrokerClient(broker)
+    const transport = new BrokerTransport(brokerClient, { historyLimit: limits.historyLimit })
     const inbox = new Inbox(store, limits.historyLimit)
     const registry = new Map<string, SessionSummary>()
 
@@ -120,24 +124,20 @@ export default Plugin.define({
       inbox,
       registry: async () => [...registry.values()],
       subscribers: (channel) => bus.subscribers(channel),
-      // Recipient authority: broker-backed modes read steering_policy +
-      // trust allowlist; in-process uses plugin options. Default nobody.
-      resolveSteering: broker
-        ? (recipientID, senderID, requested) => broker.resolveDeliveryMode(recipientID, senderID, requested)
-        : (_recipientID, senderID, requested) =>
-            resolveSteeringMode(options.steeringFrom ?? "nobody", options.allowSenders ?? null, senderID, requested),
+      // Recipient authority: steering policy + trust allowlist via the
+      // BrokerClient seam (prompt-time resolution, fail-safe queue in
+      // Delivery when no resolver is wired). Plugin options
+      // steeringFrom/allowSenders seed nothing here — broker policy is
+      // authoritative; options kept for compat, broker wins when present.
+      brokerClient,
+      resolveSteering: (recipientID, senderID, requested) =>
+        brokerClient.resolveDeliveryMode(recipientID, senderID, requested),
     })
     bus = new Bus({
       transport,
       store,
       limits,
-      onSubscribe: (channel, sessionID, active) => {
-        try {
-          broker?.upsertSubscription(channel, sessionID, active)
-        } catch {
-          // Mirror only; subscriptions in ctx.storage stay authoritative.
-        }
-      },
+      brokerClient,
     })
 
     const controller = new AbortController()
@@ -175,6 +175,7 @@ export default Plugin.define({
           bus,
           delivery,
           inbox,
+          enqueueReceipt: (sessionID, message) => delivery.enqueueReceipt(sessionID, message),
           onSend: (sessionID) => mirrorSession({ sessionID, ...registry.get(sessionID) }, Date.now()),
         }) as never,
       )
@@ -182,18 +183,7 @@ export default Plugin.define({
         busInboxTool({
           inbox,
           retry: (sessionID) => delivery.retryPending(sessionID),
-          pull: async (sessionID) => {
-            if (!broker) return []
-            mirrorSession({ sessionID, ...registry.get(sessionID) }, Date.now())
-            const pending = broker.pendingDeliveries(sessionID)
-            if (pending.length > 0) {
-              broker.markDeliveries(
-                pending.map((m) => m.id),
-                sessionID,
-              )
-            }
-            return pending
-          },
+          brokerClient,
         }) as never,
       )
       editor.add(busSubscribeTool({ bus }) as never)
@@ -203,17 +193,16 @@ export default Plugin.define({
     // Bus prompt for externally queued mail: MCP/other-process messages are
     // claimed from the broker and prompted into their sessions, so delivery
     // does not wait for the recipient to call bus_inbox.
-    const stopPoller = broker
-      ? startBrokerPoller(
-          {
-            broker,
-            inbox,
-            deliverPending: (sessionID) => delivery.retryPending(sessionID),
-            sessions: () => [...registry.keys()],
-          },
-          options.pollIntervalMs ?? 3000,
-        )
-      : undefined
+    const stopPoller = startBrokerPoller(
+      {
+        broker,
+        inbox,
+        brokerClient,
+        deliverPending: (sessionID) => delivery.retryPending(sessionID),
+        sessions: () => [...registry.keys()],
+      },
+      options.pollIntervalMs ?? 3000,
+    )
 
     return () => {
       controller.abort()

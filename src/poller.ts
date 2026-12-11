@@ -2,6 +2,7 @@ import { appendFileSync, mkdirSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import type { Broker } from "./broker.js"
+import type { BrokerClient } from "./broker-client.js"
 import type { Inbox } from "./inbox.js"
 
 function auditRejection(recipientID: string, senderID: string, messageID: string) {
@@ -31,9 +32,48 @@ export interface PollerDeps {
   inbox: Inbox
   deliverPending: (sessionID: string) => Promise<unknown>
   sessions: readonly string[]
+  /**
+   * Broker-mode path: peek pending via client, trust-check, then let
+   * deliverPending (Delivery.retryPending in broker mode) prompt + mark.
+   * Absent = legacy claim-into-storage-inbox path.
+   */
+  brokerClient?: BrokerClient
 }
 
 export async function pollBrokerDeliveries(deps: PollerDeps): Promise<void> {
+  if (deps.brokerClient) {
+    const client = deps.brokerClient
+    for (const sessionID of deps.sessions) {
+      let pending
+      try {
+        pending = await client.pendingDeliveries(sessionID)
+      } catch (error) {
+        console.error("[agent-bus] broker pending failed", sessionID, error)
+        continue
+      }
+      if (pending.length === 0) continue
+      // Second line (broker creation is first): reject unallowlisted here too.
+      const allow = await client.getAllowlist(sessionID).catch(() => null)
+      let acceptedAny = false
+      for (const message of pending) {
+        if (message.kind === "receipt") { acceptedAny = true; continue } // consumed silently by retryPending
+        if (allow !== null && !allow.includes(message.from.sessionID)) {
+          await client.recordRejection(sessionID, message.from.sessionID, message.id).catch(() => {})
+          await client.markDeliveries([message.id], sessionID).catch(() => {})
+          auditRejection(sessionID, message.from.sessionID, message.id)
+          continue
+        }
+        acceptedAny = true
+      }
+      if (!acceptedAny) continue
+      try {
+        await deps.deliverPending(sessionID)
+      } catch (error) {
+        console.error("[agent-bus] broker prompt failed", sessionID, error)
+      }
+    }
+    return
+  }
   for (const sessionID of deps.sessions) {
     let claimed
     try {

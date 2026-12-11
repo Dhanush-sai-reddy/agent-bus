@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest"
 import plugin from "../src/index.js"
 
 function fakeContext(options: Record<string, unknown> = {}) {
+  // R1: plugin is always broker-backed; isolate tests in an in-memory broker.
+  options = { brokerPath: ":memory:", ...options }
   const map = new Map<string, unknown>()
   const tools: any[] = []
   const prompts: any[] = []

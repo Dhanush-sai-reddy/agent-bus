@@ -1,3 +1,4 @@
+import type { BrokerClient } from "./broker-client.js"
 import {
   DEFAULT_LIMITS,
   type BusMessage,
@@ -14,6 +15,11 @@ export interface BusDeps {
   newID?: () => string
   /** Notified after subscriptions change, so adapters can mirror them (e.g. into the broker). */
   onSubscribe?: (channel: string, sessionID: string, active: boolean) => void | Promise<void>
+  /**
+   * When wired, subscriptions live in the broker (single store via
+   * BrokerClient) instead of ctx.storage.
+   */
+  brokerClient?: Pick<BrokerClient, "subscribers" | "upsertSubscription">
 }
 
 export interface PublishInput {
@@ -79,6 +85,7 @@ export class Bus {
   private readonly now: () => number
   private readonly newID: () => string
   private readonly onSubscribe?: BusDeps["onSubscribe"]
+  private readonly brokerClient?: BusDeps["brokerClient"]
   private readonly sentAt = new Map<string, number[]>()
 
   constructor(deps: BusDeps) {
@@ -88,6 +95,7 @@ export class Bus {
     this.now = deps.now ?? Date.now
     this.newID = deps.newID ?? (() => crypto.randomUUID())
     this.onSubscribe = deps.onSubscribe
+    this.brokerClient = deps.brokerClient
   }
 
   async publish(input: PublishInput): Promise<BusMessage> {
@@ -114,17 +122,25 @@ export class Bus {
   }
 
   async subscribe(channel: string, sessionID: string): Promise<() => Promise<void>> {
-    const subscriptions = await this.readSubscriptions()
-    const members = new Set(subscriptions[channel] ?? [])
-    members.add(sessionID)
-    subscriptions[channel] = [...members]
-    await this.store.set("bus/subscriptions", subscriptions)
-    await this.onSubscribe?.(channel, sessionID, true)
+    if (this.brokerClient) {
+      await this.brokerClient.upsertSubscription(channel, sessionID, true)
+    } else {
+      const subscriptions = await this.readSubscriptions()
+      const members = new Set(subscriptions[channel] ?? [])
+      members.add(sessionID)
+      subscriptions[channel] = [...members]
+      await this.store.set("bus/subscriptions", subscriptions)
+      await this.onSubscribe?.(channel, sessionID, true)
+    }
 
     return () => this.unsubscribe(channel, sessionID)
   }
 
   async unsubscribe(channel: string, sessionID: string): Promise<void> {
+    if (this.brokerClient) {
+      await this.brokerClient.upsertSubscription(channel, sessionID, false)
+      return
+    }
     const subscriptions = await this.readSubscriptions()
     const remaining = new Set(subscriptions[channel] ?? [])
     remaining.delete(sessionID)
@@ -134,6 +150,7 @@ export class Bus {
   }
 
   async subscribers(channel: string): Promise<string[]> {
+    if (this.brokerClient) return this.brokerClient.subscribers(channel)
     return (await this.readSubscriptions())[channel] ?? []
   }
 

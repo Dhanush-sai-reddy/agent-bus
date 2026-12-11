@@ -1,4 +1,5 @@
 import { resolveRecipients, type SessionSummary } from "./addressing.js"
+import type { BrokerClient } from "./broker-client.js"
 import type { Inbox } from "./inbox.js"
 import type { BusMessage } from "./types.js"
 
@@ -57,6 +58,12 @@ export interface DeliveryDeps {
     senderID: string,
     requested: "steer" | "queue",
   ) => Promise<"steer" | "queue"> | "steer" | "queue"
+  /**
+   * When wired, deliveries are broker rows (insert + trust-enforced
+   * createDeliveries + mark-by-id) instead of the storage inbox.
+   * Absent = legacy storage inbox path (unit tests / in-process doubles).
+   */
+  brokerClient?: BrokerClient
 }
 
 export interface DeliveryResult {
@@ -83,7 +90,10 @@ export class Delivery {
 
     for (const sessionID of new Set(targets)) {
       if (sessionID === message.from.sessionID) continue
-      await this.deps.inbox.append(sessionID, message)
+      if (!(await this.enqueue(sessionID, message))) {
+        failed.push({ sessionID, error: "sender not allowlisted" })
+        continue
+      }
       try {
         await this.send(sessionID, message)
         delivered.push(sessionID)
@@ -108,11 +118,11 @@ export class Delivery {
       const delivered: string[] = []
       const failed: { sessionID: string; error: string }[] = []
 
-      for (const message of await this.deps.inbox.pending(sessionID)) {
+      for (const message of await this.pendingFor(sessionID)) {
         // Receipts are durable records for the sender, not prompts: retrying them
         // would inject the sender's own delivery report as a user turn.
         if (message.kind === "receipt") {
-          await this.deps.inbox.markDelivered(sessionID, message.id)
+          await this.markDelivered(sessionID, message.id)
           continue
         }
         try {
@@ -150,6 +160,47 @@ export class Delivery {
       text: formatForAgent(message),
       delivery: effectiveDelivery,
     })
-    await this.deps.inbox.markDelivered(sessionID, message.id)
+    await this.markDelivered(sessionID, message.id)
+  }
+
+  private async markDelivered(sessionID: string, messageID: string): Promise<void> {
+    if (this.deps.brokerClient) await this.deps.brokerClient.markDeliveries([messageID], sessionID)
+    else await this.deps.inbox.markDelivered(sessionID, messageID)
+  }
+
+  private async pendingFor(sessionID: string): Promise<BusMessage[]> {
+    if (this.deps.brokerClient) return this.deps.brokerClient.pendingDeliveries(sessionID)
+    return this.deps.inbox.pending(sessionID)
+  }
+
+  /**
+   * Enqueue for prompt. Broker mode: insert (idempotent) + trust-enforced
+   * createDeliveries; returns false when the recipient allowlist rejects
+   * the sender (no delivery row). Legacy mode: storage inbox append.
+   */
+  private async enqueue(sessionID: string, message: BusMessage): Promise<boolean> {
+    if (!this.deps.brokerClient) {
+      await this.deps.inbox.append(sessionID, message)
+      return true
+    }
+    await this.deps.brokerClient.insertMessage(message, message.source ?? "plugin")
+    const { created } = await this.deps.brokerClient.createDeliveries(message.id, message.from.sessionID, [sessionID])
+    return created.includes(sessionID)
+  }
+
+  /**
+   * System receipt to the original sender: broker row + SELF delivery
+   * (self-allow rule makes trust pass; receipts are consumed-on-list,
+   * never prompted — retryPending's receipt guard applies in both modes).
+   */
+  async enqueueReceipt(sessionID: string, message: BusMessage): Promise<void> {
+    if (!this.deps.brokerClient) {
+      await this.deps.inbox.append(sessionID, message)
+      return
+    }
+    // Receipts live outside channel history (delivery listing is by
+    // delivery row, not channel) so broker.history stays content-only.
+    await this.deps.brokerClient.insertMessage({ ...message, channel: "__receipts" }, "plugin")
+    await this.deps.brokerClient.createDeliveries(message.id, sessionID, [sessionID])
   }
 }

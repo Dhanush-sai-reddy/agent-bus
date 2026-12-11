@@ -17,8 +17,12 @@ export interface BrokerClient {
   getSteeringPolicy(recipientID: string): Promise<"nobody" | "allowlist" | "all">
   setSteeringPolicy(recipientID: string, mode: "nobody" | "allowlist" | "all"): Promise<void>
   resolveDeliveryMode(recipientID: string, senderID: string, requested: "steer" | "queue"): Promise<"steer" | "queue">
+  subscribers(channel: string): Promise<string[]>
+  history(channel: string, limit?: number): Promise<BusMessage[]>
+  recordRejection(recipientID: string, senderID: string, messageID?: string): Promise<void>
   claimDeliveries(sessionID: string): Promise<BusMessage[]>
   pendingDeliveries(sessionID: string): Promise<BusMessage[]>
+  listSessionMessages(sessionID: string, limit?: number): Promise<BusMessage[]>
   markDeliveries(messageIDs: readonly string[], sessionID: string): Promise<void>
   upsertSubscription(channel: string, sessionID: string, active: boolean): Promise<void>
   close(): Promise<void>
@@ -37,8 +41,12 @@ export class LocalBrokerClient implements BrokerClient {
   async getSteeringPolicy(recipientID: string) { return this.broker.getSteeringPolicy(recipientID) }
   async setSteeringPolicy(recipientID: string, mode: "nobody" | "allowlist" | "all") { this.broker.setSteeringPolicy(recipientID, mode) }
   async resolveDeliveryMode(recipientID: string, senderID: string, requested: "steer" | "queue") { return this.broker.resolveDeliveryMode(recipientID, senderID, requested) }
+  async subscribers(channel: string) { return this.broker.subscribers(channel) }
+  async history(channel: string, limit?: number) { return this.broker.history(channel, limit) }
+  async recordRejection(recipientID: string, senderID: string, messageID?: string) { this.broker.recordRejection(recipientID, senderID, messageID) }
   async claimDeliveries(sessionID: string) { return this.broker.claimDeliveries(sessionID) }
   async pendingDeliveries(sessionID: string) { return this.broker.pendingDeliveries(sessionID) }
+  async listSessionMessages(sessionID: string, limit?: number) { return this.broker.listSessionMessages(sessionID, limit) }
   async markDeliveries(messageIDs: readonly string[], sessionID: string) { this.broker.markDeliveries(messageIDs, sessionID) }
   async upsertSubscription(channel: string, sessionID: string, active: boolean) { this.broker.upsertSubscription(channel, sessionID, active) }
   async close() { this.broker.close() }
@@ -73,8 +81,12 @@ export class RemoteBrokerClient implements BrokerClient {
   getSteeringPolicy(recipientID: string) { return this.rpc<"nobody" | "allowlist" | "all">("getSteeringPolicy", [recipientID]) }
   setSteeringPolicy(recipientID: string, mode: "nobody" | "allowlist" | "all") { return this.rpc<void>("setSteeringPolicy", [recipientID, mode]) }
   resolveDeliveryMode(recipientID: string, senderID: string, requested: "steer" | "queue") { return this.rpc<"steer" | "queue">("resolveDeliveryMode", [recipientID, senderID, requested]) }
+  subscribers(channel: string) { return this.rpc<string[]>("subscribers", [channel]) }
+  history(channel: string, limit?: number) { return this.rpc<BusMessage[]>("history", limit === undefined ? [channel] : [channel, limit]) }
+  recordRejection(recipientID: string, senderID: string, messageID?: string) { return this.rpc<void>("recordRejection", [recipientID, senderID, messageID]) }
   claimDeliveries(sessionID: string) { return this.rpc<BusMessage[]>("claimDeliveries", [sessionID]) }
   pendingDeliveries(sessionID: string) { return this.rpc<BusMessage[]>("pendingDeliveries", [sessionID]) }
+  listSessionMessages(sessionID: string, limit?: number) { return this.rpc<BusMessage[]>("listSessionMessages", limit === undefined ? [sessionID] : [sessionID, limit]) }
   markDeliveries(messageIDs: readonly string[], sessionID: string) { return this.rpc<void>("markDeliveries", [[...messageIDs], sessionID]) }
   upsertSubscription(channel: string, sessionID: string, active: boolean) { return this.rpc<void>("upsertSubscription", [channel, sessionID, active]) }
   async close() { /* stateless HTTP client */ }
