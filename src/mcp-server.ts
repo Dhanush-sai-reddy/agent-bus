@@ -52,7 +52,8 @@ server.registerTool("bus_peers", {
 server.registerTool("bus_send", {
   description: "Queue a message to a session id (any string), an agent name, or channel subscribers (omit to). model is honored only by OpenCode plugin delivery.",
   inputSchema: {
-    sessionID: opt, to: opt, channel: opt, body: s,
+    sessionID: opt.describe("Sender session id (YOU, the caller) — NOT the recipient. Use to: for destination. Optional if AGENT_BUS_SESSION_ID env is set."),
+    to: opt, channel: opt, body: s,
     kind: z.enum(["task", "result", "note", "receipt"]).optional(),
     delivery: z.enum(["steer", "queue"]).optional(),
     model: opt, replyTo: opt,
