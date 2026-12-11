@@ -82,4 +82,27 @@ describe("cross-machine broker (remote RPC)", () => {
     const claimed = await seed.claimDeliveries("claude-main")
     expect(claimed.map((m) => m.body)).toEqual(["cross-machine hello"])
   }, 30_000)
+
+  it("peek/mark parity over RPC (wake-poller seam) + wrong-token rejected", async () => {
+    const url = await startServer()
+    const remote = new RemoteBrokerClient(url, "tok1")
+    await remote.upsertSession({ sessionID: "codex-main", agent: "codex" })
+    await remote.upsertSession({ sessionID: "ses_a" })
+    const msg = {
+      id: crypto.randomUUID(), ts: Date.now(), channel: "default",
+      from: { sessionID: "ses_a" }, to: { sessionID: "codex-main" } as const,
+      kind: "task" as const, body: "peek me", delivery: "queue" as const,
+    }
+    await remote.insertMessage(msg, "mcp")
+    await remote.createDeliveries(msg.id, ["codex-main"])
+    // peek does not claim
+    expect((await remote.pendingDeliveries("codex-main")).map((m) => m.body)).toEqual(["peek me"])
+    expect((await remote.pendingDeliveries("codex-main")).map((m) => m.body)).toEqual(["peek me"])
+    await remote.markDeliveries([msg.id], "codex-main")
+    expect(await remote.pendingDeliveries("codex-main")).toEqual([])
+
+    const bad = new RemoteBrokerClient(url, "wrong")
+    await expect(bad.pendingDeliveries("codex-main")).rejects.toThrow(/401/)
+    await expect(bad.markDeliveries([msg.id], "codex-main")).rejects.toThrow(/401/)
+  })
 })

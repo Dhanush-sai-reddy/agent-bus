@@ -12,6 +12,8 @@ export interface BrokerClient {
   insertMessage(message: BusMessage, source: MessageSource): Promise<void>
   createDeliveries(messageID: string, sessionIDs: readonly string[]): Promise<void>
   claimDeliveries(sessionID: string): Promise<BusMessage[]>
+  pendingDeliveries(sessionID: string): Promise<BusMessage[]>
+  markDeliveries(messageIDs: readonly string[], sessionID: string): Promise<void>
   upsertSubscription(channel: string, sessionID: string, active: boolean): Promise<void>
   close(): Promise<void>
 }
@@ -24,6 +26,8 @@ export class LocalBrokerClient implements BrokerClient {
   async insertMessage(message: BusMessage, source: MessageSource) { this.broker.insertMessage(message, source) }
   async createDeliveries(messageID: string, sessionIDs: readonly string[]) { this.broker.createDeliveries(messageID, sessionIDs) }
   async claimDeliveries(sessionID: string) { return this.broker.claimDeliveries(sessionID) }
+  async pendingDeliveries(sessionID: string) { return this.broker.pendingDeliveries(sessionID) }
+  async markDeliveries(messageIDs: readonly string[], sessionID: string) { this.broker.markDeliveries(messageIDs, sessionID) }
   async upsertSubscription(channel: string, sessionID: string, active: boolean) { this.broker.upsertSubscription(channel, sessionID, active) }
   async close() { this.broker.close() }
 }
@@ -52,6 +56,8 @@ export class RemoteBrokerClient implements BrokerClient {
   insertMessage(message: BusMessage, source: MessageSource) { return this.rpc<void>("insertMessage", [message, source]) }
   createDeliveries(messageID: string, sessionIDs: readonly string[]) { return this.rpc<void>("createDeliveries", [messageID, [...sessionIDs]]) }
   claimDeliveries(sessionID: string) { return this.rpc<BusMessage[]>("claimDeliveries", [sessionID]) }
+  pendingDeliveries(sessionID: string) { return this.rpc<BusMessage[]>("pendingDeliveries", [sessionID]) }
+  markDeliveries(messageIDs: readonly string[], sessionID: string) { return this.rpc<void>("markDeliveries", [[...messageIDs], sessionID]) }
   upsertSubscription(channel: string, sessionID: string, active: boolean) { return this.rpc<void>("upsertSubscription", [channel, sessionID, active]) }
   async close() { /* stateless HTTP client */ }
 }

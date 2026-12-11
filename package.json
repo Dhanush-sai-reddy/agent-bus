@@ -6,12 +6,27 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "files": [
+    "dist",
+    "scripts/install-wake.mjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "bin": {
+    "agent-bus-install": "./scripts/install-wake.mjs"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
     "mcp": "tsx src/mcp-server.ts",
     "web": "tsx src/web.ts",
-    "broker": "tsx src/broker-server.ts"
+    "broker": "tsx src/broker-server.ts",
+    "wake": "tsx src/wake-poller.ts"
   },
   "keywords": [],
   "license": "MIT",

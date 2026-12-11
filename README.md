@@ -114,6 +114,16 @@ plugin delivery).
 
 ## Honest limitations
 
+- **Sender trust is allowlist-based (v1).** Sender identity is self-declared;
+  per-recipient allowlists gate delivery creation and external messages are
+  bannered, but a listed id can still be spoofed by anyone holding the
+  token/DB — per-peer signing (HMAC) is roadmap v2.
+- **Wake installer (Codex wave 1 scope).** One enrolled Codex thread per
+  bus alias: Codex MCP identity is per-install (`AGENT_BUS_SESSION_ID` in
+  codex config), while wake queueing targets one specific thread.
+  Multi-thread-per-alias is out of scope for wave 1; multiple aliases are
+  receive-side (wake routing) only — outbound MCP identity remains the
+  single env alias per install.
 - **Two broker modes.** Local SQLite file (default) or the authenticated
   HTTP broker server (`npm run broker`) for cross-machine MCP clients.
   The OpenCode plugin bridge runs in local mode on the broker host; making

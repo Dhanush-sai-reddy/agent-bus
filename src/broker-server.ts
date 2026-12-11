@@ -8,6 +8,7 @@ import { Broker, resolveBrokerPath } from "./broker.js"
 const METHODS = [
   "upsertSession", "listActiveSessions", "resolve", "insertMessage",
   "createDeliveries", "claimDeliveries", "upsertSubscription",
+  "pendingDeliveries", "markDeliveries",
 ] as const
 
 export function createBrokerServer(broker: Broker, opts: { token: string }): Server {
