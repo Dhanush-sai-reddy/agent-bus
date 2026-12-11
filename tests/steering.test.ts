@@ -85,6 +85,17 @@ describe("Delivery fail-safe pin", () => {
   })
 })
 
+describe("peers visibility (stale never hidden)", () => {
+  it("listSessions returns idle peers too, newest first", () => {
+    const b = new Broker(":memory:")
+    b.upsertSession({ sessionID: "fresh" }, Date.now())
+    b.upsertSession({ sessionID: "old" }, Date.now() - 2 * 3_600_000)
+    expect(b.listSessions().map((s) => s.sessionID)).toEqual(["fresh", "old"])
+    expect(b.listActiveSessions().map((s) => s.sessionID)).toEqual(["fresh"]) // old API kept for compat
+    b.close()
+  })
+})
+
 describe("wake poller resume gating", () => {
   it("--resume only when recipient policy resolves steer for sender", async () => {
     const broker = new Broker(":memory:")

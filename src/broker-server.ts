@@ -10,7 +10,7 @@ const METHODS = [
   "upsertSession", "listActiveSessions", "resolve", "insertMessage",
   "createDeliveries", "claimDeliveries", "upsertSubscription",
   "pendingDeliveries", "markDeliveries",
-  "getAllowlist", "setAllowlist", "rejectionCounts",
+  "getAllowlist", "setAllowlist", "rejectionCounts", "listSessions",
   "getSteeringPolicy", "setSteeringPolicy", "resolveDeliveryMode",
   "subscribers", "history", "recordRejection", "listSessionMessages",
 ] as const

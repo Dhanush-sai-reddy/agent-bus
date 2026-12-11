@@ -42,11 +42,16 @@ server.registerTool("bus_peers", {
   description: "List sessions/peers known to the bus, newest activity first.",
   inputSchema: {},
 }, async () => {
-  const rows = await broker.listActiveSessions()
+  // All registered peers, newest first - idle peers are marked stale, never hidden.
+  const rows = await broker.listSessions()
   if (!rows.length) return text("no sessions")
-  return text(rows.map((r) =>
-    [r.sessionID, r.agent ? `agent=${r.agent}` : "", r.title ? `"${r.title}"` : "",
-     `seen=${new Date(r.seenAt).toISOString()}`].filter(Boolean).join(" ")).join("\n"))
+  const now = Date.now()
+  return text(rows.map((r) => {
+    const ageMin = Math.max(0, Math.floor((now - r.seenAt) / 60000))
+    const stale = ageMin >= 15 ? ` stale(${ageMin}m)` : ""
+    return [r.sessionID, r.agent ? `agent=${r.agent}` : "", r.title ? `"${r.title}"` : "",
+     `seen=${new Date(r.seenAt).toISOString()}`, `age=${ageMin}m${stale}`].filter(Boolean).join(" ")
+  }).join("\n"))
 })
 
 server.registerTool("bus_send", {
@@ -90,7 +95,10 @@ server.registerTool("bus_send", {
   }
   const where = created.length ? created.join(", ") : "nobody (no subscribers)"
   const rejNote = rejected.length ? `; rejected (not allowlisted) for ${rejected.join(", ")}` : ""
-  return text(`queued ${message.id} on ${channel} for ${where}; recipients claim it with bus_inbox${rejNote}`)
+  const envMismatch = a.sessionID && envID() && a.sessionID !== envID()
+    ? " (warning: sessionID arg != AGENT_BUS_SESSION_ID env — sender identity is self-declared)"
+    : ""
+  return text(`queued ${message.id} on ${channel} for ${where}; recipients claim it with bus_inbox${rejNote}${envMismatch}`)
 })
 
 server.registerTool("bus_inbox", {

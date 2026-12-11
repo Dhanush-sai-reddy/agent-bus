@@ -8,6 +8,7 @@ import type { BusMessage } from "./types.js"
 export interface BrokerClient {
   upsertSession(input: Omit<BrokerSession, "seenAt">): Promise<void>
   listActiveSessions(): Promise<BrokerSession[]>
+  listSessions(): Promise<BrokerSession[]>
   resolve(input: { to?: BusMessage["to"]; channel: string }): Promise<string[]>
   insertMessage(message: BusMessage, source: MessageSource): Promise<void>
   createDeliveries(messageID: string, senderID: string, sessionIDs: readonly string[]): Promise<{ created: string[]; rejected: string[] }>
@@ -32,6 +33,7 @@ export class LocalBrokerClient implements BrokerClient {
   constructor(private readonly broker: Broker) {}
   async upsertSession(input: Omit<BrokerSession, "seenAt">) { this.broker.upsertSession(input) }
   async listActiveSessions() { return this.broker.listActiveSessions() }
+  async listSessions() { return this.broker.listSessions() }
   async resolve(input: { to?: BusMessage["to"]; channel: string }) { return this.broker.resolve(input) }
   async insertMessage(message: BusMessage, source: MessageSource) { this.broker.insertMessage(message, source) }
   async createDeliveries(messageID: string, senderID: string, sessionIDs: readonly string[]) { return this.broker.createDeliveries(messageID, senderID, sessionIDs) }
@@ -72,6 +74,7 @@ export class RemoteBrokerClient implements BrokerClient {
 
   upsertSession(input: Omit<BrokerSession, "seenAt">) { return this.rpc<void>("upsertSession", [input]) }
   listActiveSessions() { return this.rpc<BrokerSession[]>("listActiveSessions", []) }
+  listSessions() { return this.rpc<BrokerSession[]>("listSessions", []) }
   resolve(input: { to?: BusMessage["to"]; channel: string }) { return this.rpc<string[]>("resolve", [input]) }
   insertMessage(message: BusMessage, source: MessageSource) { return this.rpc<void>("insertMessage", [message, source]) }
   createDeliveries(messageID: string, senderID: string, sessionIDs: readonly string[]) { return this.rpc<{ created: string[]; rejected: string[] }>("createDeliveries", [messageID, senderID, [...sessionIDs]]) }

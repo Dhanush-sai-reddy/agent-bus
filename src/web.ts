@@ -51,8 +51,9 @@ export function createWebServer(broker: Broker, opts: WebOptions = {}): Server {
         const given = req.headers["x-agent-bus-token"] ?? url.searchParams.get("token") ?? ""
         if (given !== token) { res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error: "unauthorized" })); return }
       }
+      const now = Date.now()
       const body = {
-        sessions: broker.listSessions(),
+        sessions: broker.listSessions().map((s) => ({ ...s, stale: now - s.seenAt >= 15 * 60_000 })),
         messages: broker.recentMessages(100),
         subscriptions: broker.listSubscriptions(),
         counts: broker.counts(),

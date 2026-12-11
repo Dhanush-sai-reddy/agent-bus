@@ -44,4 +44,35 @@ describe("official MCP SDK client against agent-bus server", () => {
     expect(textOf(await client.callTool({ name: "bus_inbox", arguments: { sessionID: "ses_b" } }))).toBe("inbox empty")
     await client.close()
   }, 30_000)
+
+  it("peers lists stale sessions (never hides) and send warns on env mismatch", async () => {
+    const dbPath = join(mkdtempSync(join(tmpdir(), "agent-bus-mcp-")), "broker.db")
+    const { Broker } = await import("../src/broker.js")
+    const seed = new Broker(dbPath)
+    seed.upsertSession({ sessionID: "old-peer", agent: "hermes" }, Date.now() - 2 * 3_600_000)
+    seed.close()
+    const transport = new StdioClientTransport({
+      command: tsx, args: [serverEntry],
+      env: { ...process.env, AGENT_BUS_DB: dbPath, AGENT_BUS_SESSION_ID: "ses_env" },
+      stderr: "ignore",
+    })
+    const client = new Client({ name: "peers-check", version: "0.0.1" })
+    await client.connect(transport)
+    const textOf = (r: any) => (r.content as any[]).map((c) => c.text ?? "").join("\n")
+    const peers = textOf(await client.callTool({ name: "bus_peers", arguments: {} }))
+    expect(peers).toContain("old-peer")
+    expect(peers).toContain("stale(")
+    await client.callTool({ name: "bus_register", arguments: { sessionID: "ses_b" } })
+    const sent = await client.callTool({
+      name: "bus_send",
+      arguments: { sessionID: "someone-else", to: "ses_b", body: "mismatch check" },
+    })
+    expect(textOf(sent)).toContain("warning: sessionID arg != AGENT_BUS_SESSION_ID env")
+    const sentOk = await client.callTool({
+      name: "bus_send",
+      arguments: { sessionID: "ses_env", to: "ses_b", body: "matching check" },
+    })
+    expect(textOf(sentOk)).not.toContain("warning:")
+    await client.close()
+  }, 30_000)
 })
