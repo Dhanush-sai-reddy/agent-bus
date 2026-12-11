@@ -111,10 +111,13 @@ function writeAllowlistToLocalDb(alias, senders) {
   try {
     const db = new DatabaseSync(dbPath)
     db.exec(`CREATE TABLE IF NOT EXISTS allowlist (recipient_id TEXT NOT NULL, sender_id TEXT NOT NULL, PRIMARY KEY (recipient_id, sender_id));
-             CREATE TABLE IF NOT EXISTS rejections (recipient_id TEXT NOT NULL, sender_id TEXT NOT NULL, ts INTEGER NOT NULL);`)
+             CREATE TABLE IF NOT EXISTS trust_policy (recipient_id TEXT PRIMARY KEY, configured_at INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS rejections (recipient_id TEXT NOT NULL, sender_id TEXT NOT NULL, message_id TEXT, ts INTEGER NOT NULL);`)
     db.prepare("DELETE FROM allowlist WHERE recipient_id = ?").run(alias)
     const stmt = db.prepare("INSERT OR IGNORE INTO allowlist (recipient_id, sender_id) VALUES (?, ?)")
     for (const s of senders) stmt.run(alias, s)
+    // Configured marker even with zero senders: configured-empty = deny-all (distinct from unconfigured allow-all).
+    db.prepare("INSERT INTO trust_policy (recipient_id, configured_at) VALUES (?, ?) ON CONFLICT(recipient_id) DO UPDATE SET configured_at = excluded.configured_at").run(alias, Date.now())
     db.close()
     console.log(`allowlist for ${alias}: [${senders.join(", ")}]`)
   } catch (e) {
@@ -149,8 +152,10 @@ function install() {
   const map = loadMap()
   map[alias] = { thread, mappedAt: Date.now(), ...(allowSenders.length ? { allowSenders } : {}) }
   saveMap(map)
-  if (allowSenders.length) writeAllowlistToLocalDb(alias, allowSenders)
-  else console.log("no --allow given: recipient unprotected until allowlist set (doctor warns)")
+  // Enrollment always writes the trust-policy marker: configured-empty (no
+  // --allow) = deny-all, distinct from never-enrolled unconfigured allow-all.
+  writeAllowlistToLocalDb(alias, allowSenders)
+  if (!allowSenders.length) console.log("no --allow given: configured-empty = deny-all until senders allowed (doctor shows trust state)")
   console.log(DRY ? `[dry-run] wake-map would update: ${alias} -> ${thread}` : `wake-map updated: ${alias} -> ${thread}`)
   console.log("next: surfaces on next run / resume where daemon supports (wake is queued-into-thread, not live-chat injection)")
   console.log(`start poller: AGENT_BUS_SESSION_ID=${alias} node ${join(ROOT, "dist/wake-poller.js")}  (or tsx src/wake-poller.ts in dev)`)
@@ -191,6 +196,7 @@ function doctor() {
   let counts = {}
   let allowlists = {}
   let rejectionCounts = {}
+  let policies = {}
   try {
     const dbPath = process.env.AGENT_BUS_DB || join(STATE_DIR, "broker.db")
     if (existsSync(dbPath)) {
@@ -203,6 +209,7 @@ function doctor() {
         for (const [alias] of Object.entries(map)) {
           const rows = db.prepare("SELECT sender_id FROM allowlist WHERE recipient_id = ? ORDER BY sender_id").all(alias)
           allowlists[alias] = rows.map((r) => r.sender_id)
+          try { policies[alias] = !!db.prepare("SELECT recipient_id FROM trust_policy WHERE recipient_id = ?").get(alias) } catch { policies[alias] = false }
           const rej = db.prepare("SELECT COUNT(*) AS n FROM rejections WHERE recipient_id = ?").get(alias)
           rejectionCounts[alias] = rej?.n ?? 0
         }
@@ -222,9 +229,11 @@ function doctor() {
     console.log(`- alias=${alias} sender-alias=${alias} wake-target-thread=${m.thread} mappedAt=${new Date(m.mappedAt).toISOString()}`)
     console.log(`  mode: ${hooked ? "hooked (wake poller alive)" : "pull-only (mapped, poller not running)"} pending=${counts[alias] ?? "?"} lastWake=${lastWake[alias] ? JSON.stringify(lastWake[alias]) : "none"}`)
     const allow = allowlists[alias]
-    const hasAllow = (allow && allow.length > 0) || (m.allowSenders && m.allowSenders.length > 0)
-    if (hasAllow) console.log(`  trust: allowlist=[${(allow?.length ? allow : m.allowSenders).join(", ")}] rejected=${rejectionCounts[alias] ?? 0}`)
-    else console.log(`  trust: WARNING unprotected recipient (no allowlist configured) rejected=${rejectionCounts[alias] ?? 0}`)
+    const senders = allow?.length ? allow : (m.allowSenders ?? [])
+    const configured = policies[alias] ?? senders.length > 0
+    if (!configured) console.log(`  trust: WARNING unprotected recipient (unconfigured, allow-all) rejected=${rejectionCounts[alias] ?? 0}`)
+    else if (!senders.length) console.log(`  trust: configured-empty (deny-all) rejected=${rejectionCounts[alias] ?? 0}`)
+    else console.log(`  trust: allowlist=[${senders.join(", ")}] rejected=${rejectionCounts[alias] ?? 0}`)
   }
 }
 

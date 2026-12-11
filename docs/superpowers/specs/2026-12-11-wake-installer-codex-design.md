@@ -74,17 +74,24 @@ or anyone holding token/DB — can inject task-shaped text into a session.
 
 Contract (cheap v1, no HMAC — that's v2, explicitly out):
 
-1. **Broker-side enforcement at delivery creation.** New table
-   `allowlist(recipient_id, sender_id)` (`CREATE TABLE IF NOT EXISTS`).
-   If a recipient HAS allowlist rows configured, deliveries from unlisted
-   senders are NOT created; rejection is logged (doctor rejected-count)
-   and `bus_send` returns error text `sender not allowlisted for recipient`.
-   No allowlist configured for a recipient = allow-all, and doctor WARNS
-   `unprotected recipient`. Secure-by-configuration, noisy by default.
+1. **Broker-side enforcement at delivery creation.** Tables:
+   `allowlist(recipient_id, sender_id)` plus `trust_policy(recipient_id,
+   configured_at)` marker written at enrollment even with zero senders.
+   Three states, never conflated: **unconfigured** (no policy row) =
+   allow-all + doctor WARNS `unprotected recipient`; **configured-empty**
+   (policy row, zero senders) = deny-all; **configured(n)** = listed only.
+   If configured and sender unlisted, deliveries are NOT created;
+   rejection is written to audit table `rejections(recipient_id,
+   sender_id, message_id, ts)` **inside the same transaction** as the
+   check (doctor rejected-count reads it; survives restart), and
+   `bus_send` returns error text `sender not allowlisted for recipient`
+   (partial: `queued for <created>; rejected (not allowlisted) for <rejected>`).
+   Secure-by-configuration, noisy by default.
    Implementation seam: enforcement inside `Broker.createDeliveries`
-   (sender passed in; returns created/rejected split) so MCP, plugin, and
-   remote-RPC paths all enforce identically. Remote parity: over RPC the
-   server-side broker enforces; clients cannot bypass.
+   with pinned signature
+   `createDeliveries(messageID, senderID, sessionIDs): {created, rejected[]}`
+   so MCP, plugin, and remote-RPC paths all enforce identically.
+   Remote parity: over RPC the server-side broker enforces; clients cannot bypass.
 2. **Plugin/poller second line.** Delivery path checks the same allowlist
    before prompting (covers local DB writers bypassing createDeliveries);
    rejected ⇒ delivery marked consumed, audit-wake.log entry, NO prompt.
@@ -101,6 +108,14 @@ Contract (cheap v1, no HMAC — that's v2, explicitly out):
    sender id, so sender-spoof (wrong env id) passes transport and fails
    only if unlisted; a listed id can still be spoofed by anyone with the
    shared token/DB. HMAC per-peer signing is the real fix (v2).
+
+**Scope + plumbing clarifications:** trust enforcement applies in
+broker-backed modes; the in-process transport has no broker ⇒ allow-all
+(stated in README), with the plugin second line reading the allowlist via
+the injected broker when present, else no-op. Delivered-message `source`
+is **attach-on-read** (select the `source` column, set `message.source`;
+stored payloads are never mutated); banner fires only when
+`source === 'mcp'` — plugin-originated formatting unchanged.
 
 Done-gate additions: unlisted sender ⇒ no delivery row + doctor rejected
 count increments; listed sender ⇒ delivered with banner line; spoofed-id

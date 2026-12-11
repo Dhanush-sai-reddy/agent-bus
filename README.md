@@ -117,7 +117,9 @@ plugin delivery).
 - **Sender trust is allowlist-based (v1).** Sender identity is self-declared;
   per-recipient allowlists gate delivery creation and external messages are
   bannered, but a listed id can still be spoofed by anyone holding the
-  token/DB — per-peer signing (HMAC) is roadmap v2.
+  token/DB — per-peer signing (HMAC) is roadmap v2. Broker-backed modes
+  only: the in-process transport has no broker, so it is allow-all by
+  design (plugin second-line check applies when a broker is present).
 - **Wake installer (Codex wave 1 scope).** One enrolled Codex thread per
   bus alias: Codex MCP identity is per-install (`AGENT_BUS_SESSION_ID` in
   codex config), while wake queueing targets one specific thread.
