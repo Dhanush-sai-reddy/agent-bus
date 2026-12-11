@@ -26,18 +26,33 @@ describe("broker trust allowlist (delivery creation)", () => {
     b.setAllowlist("victim", ["friend"])
     const m1 = msg("stranger")
     b.insertMessage(m1, "mcp")
-    const r1 = b.createDeliveries(m1.id, ["victim"], "stranger")
+    const r1 = b.createDeliveries(m1.id, "stranger", ["victim"])
     expect(r1.created).toEqual([])
-    expect(r1.rejected).toEqual([{ recipient: "victim", sender: "stranger" }])
+    expect(r1.rejected).toEqual(["victim"])
     expect(b.pendingDeliveries("victim")).toEqual([])
     expect(b.rejectionCounts()).toEqual({ victim: 1 })
 
     const m2 = msg("friend")
     b.insertMessage(m2, "mcp")
-    const r2 = b.createDeliveries(m2.id, ["victim"], "friend")
+    const r2 = b.createDeliveries(m2.id, "friend", ["victim"])
     expect(r2.created).toEqual(["victim"])
     expect(r2.rejected).toEqual([])
     expect(b.pendingDeliveries("victim")).toHaveLength(1)
+    b.close()
+  })
+
+  it("configured-empty is deny-all, distinct from unconfigured allow-all", () => {
+    const b = new Broker(":memory:")
+    b.upsertSession({ sessionID: "locked" })
+    b.setAllowlist("locked", []) // enrollment with zero trusted senders
+    expect(b.getAllowlist("locked")).toEqual([]) // NOT null
+    expect(b.getAllowlist("never-configured")).toBeNull()
+    const m = msg("anyone")
+    b.insertMessage(m, "mcp")
+    const r = b.createDeliveries(m.id, "anyone", ["locked"])
+    expect(r.created).toEqual([])
+    expect(r.rejected).toEqual(["locked"])
+    expect(b.rejectionCounts()).toEqual({ locked: 1 })
     b.close()
   })
 
@@ -47,7 +62,7 @@ describe("broker trust allowlist (delivery creation)", () => {
     expect(b.getAllowlist("open-recipient")).toBeNull()
     const m = msg("anyone")
     b.insertMessage(m, "mcp")
-    expect(b.createDeliveries(m.id, ["open-recipient"], "anyone").created).toEqual(["open-recipient"])
+    expect(b.createDeliveries(m.id, "anyone", ["open-recipient"]).created).toEqual(["open-recipient"])
     b.close()
   })
 
@@ -56,7 +71,7 @@ describe("broker trust allowlist (delivery creation)", () => {
     b.upsertSession({ sessionID: "r" })
     const m = msg("s")
     b.insertMessage(m, "mcp")
-    b.createDeliveries(m.id, ["r"], "s")
+    b.createDeliveries(m.id, "s", ["r"])
     expect(b.pendingDeliveries("r")[0].source).toBe("mcp")
     b.close()
   })
@@ -80,7 +95,7 @@ describe("plugin poller second line", () => {
     b.setAllowlist("victim", ["friend"])
     const m = msg("stranger", "inject please")
     b.insertMessage(m, "mcp") // local writer bypassing createDeliveries enforcement
-    b.createDeliveries(m.id, ["victim"]) // no sender => row created (bypass simulation)
+    b.createDeliveries(m.id, "friend", ["victim"]) // sender allowed at creation; message.from is stranger (bypass simulation for poller second line)
     const appended: BusMessage[] = []
     let prompted = 0
     await pollBrokerDeliveries({

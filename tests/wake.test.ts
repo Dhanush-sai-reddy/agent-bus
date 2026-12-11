@@ -17,7 +17,7 @@ function seed(broker: Broker, body: string): BusMessage {
     kind: "task", body, delivery: "queue",
   }
   broker.insertMessage(m, "plugin")
-  broker.createDeliveries(m.id, ["codex-main"])
+  broker.createDeliveries(m.id, "ses_a", ["codex-main"])
   return m
 }
 

@@ -136,7 +136,7 @@ describe("plugin wiring", () => {
       },
       "mcp",
     )
-    seed.createDeliveries("ext1", ["ses_s1"])
+    seed.createDeliveries("ext1", "ses_a", ["ses_s1"])
     seed.close()
     const { ctx, tools, prompts } = fakeContext({ transport: "sqlite", brokerPath })
     const cleanup = await plugin.setup(ctx as any)

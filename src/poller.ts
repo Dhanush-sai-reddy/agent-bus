@@ -50,7 +50,7 @@ export async function pollBrokerDeliveries(deps: PollerDeps): Promise<void> {
     const accepted = []
     for (const message of claimed) {
       if (allow !== null && !allow.includes(message.from.sessionID)) {
-        deps.broker.recordRejection?.(sessionID, message.from.sessionID)
+        deps.broker.recordRejection?.(sessionID, message.from.sessionID, message.id)
         auditRejection(sessionID, message.from.sessionID, message.id)
         continue
       }

@@ -57,7 +57,7 @@ describe("broker poller (bus prompt for external messages)", () => {
   it("prompts the recipient session without it calling bus_inbox", async () => {
     const s = setup()
     s.broker.insertMessage(msg("m1"), "mcp")
-    s.broker.createDeliveries("m1", ["ses_b"])
+    s.broker.createDeliveries("m1", "ses_a", ["ses_b"])
     await pollBrokerDeliveries(deps(s, ["ses_a", "ses_b"]))
     expect(s.prompts).toEqual([
       {
@@ -75,7 +75,7 @@ describe("broker poller (bus prompt for external messages)", () => {
   it("never prompts receipts", async () => {
     const s = setup()
     s.broker.insertMessage(msg("r1", { kind: "receipt", from: { sessionID: "agent-bus" } }), "mcp")
-    s.broker.createDeliveries("r1", ["ses_b"])
+    s.broker.createDeliveries("r1", "ses_a", ["ses_b"])
     await pollBrokerDeliveries(deps(s, ["ses_b"]))
     expect(s.prompts).toEqual([])
     expect(await s.inbox.pending("ses_b")).toEqual([])
@@ -85,7 +85,7 @@ describe("broker poller (bus prompt for external messages)", () => {
   it("keeps messages pending in the plugin inbox when prompting fails", async () => {
     const s = setup()
     s.broker.insertMessage(msg("m1"), "mcp")
-    s.broker.createDeliveries("m1", ["ses_b"])
+    s.broker.createDeliveries("m1", "ses_a", ["ses_b"])
     s.gateway.prompt = async () => {
       throw new Error("session busy")
     }
@@ -99,7 +99,7 @@ describe("broker poller (bus prompt for external messages)", () => {
   it("ignores deliveries for sessions this process does not know", async () => {
     const s = setup()
     s.broker.insertMessage(msg("m1"), "mcp")
-    s.broker.createDeliveries("m1", ["ses_unknown"])
+    s.broker.createDeliveries("m1", "ses_a", ["ses_unknown"])
     await pollBrokerDeliveries(deps(s, ["ses_b"]))
     expect(s.prompts).toEqual([])
     expect(s.broker.pendingDeliveries("ses_unknown").map((m) => m.id)).toEqual(["m1"])

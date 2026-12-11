@@ -60,9 +60,14 @@ CREATE TABLE IF NOT EXISTS allowlist (
   sender_id TEXT NOT NULL,
   PRIMARY KEY (recipient_id, sender_id)
 );
+CREATE TABLE IF NOT EXISTS trust_policy (
+  recipient_id TEXT PRIMARY KEY,
+  configured_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS rejections (
   recipient_id TEXT NOT NULL,
   sender_id TEXT NOT NULL,
+  message_id TEXT,
   ts INTEGER NOT NULL
 );
 `
@@ -93,6 +98,11 @@ export class Broker {
     this.db.exec("PRAGMA journal_mode = WAL;")
     this.db.exec("PRAGMA busy_timeout = 5000;")
     this.db.exec(SCHEMA)
+    // Migration for pre-1.5 DBs: rejections gains message_id.
+    const rejCols = this.db.prepare("PRAGMA table_info(rejections)").all() as unknown as { name: string }[]
+    if (!rejCols.some((c) => c.name === "message_id")) {
+      this.db.exec("ALTER TABLE rejections ADD COLUMN message_id TEXT")
+    }
   }
 
   close(): void {
@@ -209,19 +219,28 @@ export class Broker {
     return rows.map((r) => r.session_id)
   }
 
-  /** Replace a recipient's sender allowlist. Empty array clears it (= allow-all, doctor warns). */
+  /**
+   * Replace a recipient's sender allowlist AND mark trust configured.
+   * Empty array = configured-empty (deny-all). Unconfigured (no policy
+   * row) is the distinct allow-all state - never conflate the two.
+   */
   setAllowlist(recipientID: string, senderIDs: readonly string[]): void {
     this.db.prepare("DELETE FROM allowlist WHERE recipient_id = ?").run(recipientID)
     const stmt = this.db.prepare("INSERT OR IGNORE INTO allowlist (recipient_id, sender_id) VALUES (?, ?)")
     for (const s of senderIDs) stmt.run(recipientID, s)
+    this.db.prepare(
+      "INSERT INTO trust_policy (recipient_id, configured_at) VALUES (?, ?) ON CONFLICT(recipient_id) DO UPDATE SET configured_at = excluded.configured_at",
+    ).run(recipientID, Date.now())
   }
 
-  /** Configured senders for a recipient, or null when no allowlist is configured (allow-all). */
+  /** null = unconfigured (allow-all); [] = configured-empty (deny-all); else the configured senders. */
   getAllowlist(recipientID: string): string[] | null {
+    const pol = this.db.prepare("SELECT recipient_id FROM trust_policy WHERE recipient_id = ?").get(recipientID)
+    if (!pol) return null
     const rows = this.db
       .prepare("SELECT sender_id FROM allowlist WHERE recipient_id = ? ORDER BY sender_id")
       .all(recipientID) as unknown as { sender_id: string }[]
-    return rows.length ? rows.map((r) => r.sender_id) : null
+    return rows.map((r) => r.sender_id)
   }
 
   /** True when sender may deliver to recipient (allow-all when unconfigured). */
@@ -230,8 +249,8 @@ export class Broker {
     return allow === null || allow.includes(senderID)
   }
 
-  recordRejection(recipientID: string, senderID: string): void {
-    this.db.prepare("INSERT INTO rejections (recipient_id, sender_id, ts) VALUES (?, ?, ?)").run(recipientID, senderID, Date.now())
+  recordRejection(recipientID: string, senderID: string, messageID?: string): void {
+    this.db.prepare("INSERT INTO rejections (recipient_id, sender_id, message_id, ts) VALUES (?, ?, ?, ?)").run(recipientID, senderID, messageID ?? null, Date.now())
   }
 
   /** Rejected-delivery counts per recipient (doctor visibility, never silent). */
@@ -243,28 +262,37 @@ export class Broker {
   }
 
   /**
-   * Create deliveries, enforcing per-recipient sender allowlists when a
-   * senderID is supplied. Rejected recipients get NO delivery row (logged
-   * in rejections) and are returned so callers can surface the error.
+   * Create deliveries, enforcing per-recipient sender allowlists.
+   * Pinned contract: (messageID, senderID, sessionIDs) -> {created, rejected[]}.
+   * Check + rejection audit write happen in ONE transaction, so the
+   * rejected-count doctor shows can never diverge from enforcement.
+   * Rejected recipients get NO delivery row.
    */
   createDeliveries(
     messageID: string,
+    senderID: string,
     sessionIDs: readonly string[],
-    senderID?: string,
-  ): { created: string[]; rejected: { recipient: string; sender: string }[] } {
+  ): { created: string[]; rejected: string[] } {
     const stmt = this.db.prepare(
       "INSERT OR IGNORE INTO deliveries (message_id, session_id, delivered_at) VALUES (?, ?, NULL)",
     )
     const created: string[] = []
-    const rejected: { recipient: string; sender: string }[] = []
-    for (const sessionID of sessionIDs) {
-      if (senderID !== undefined && !this.isAllowlisted(sessionID, senderID)) {
-        this.recordRejection(sessionID, senderID)
-        rejected.push({ recipient: sessionID, sender: senderID })
-        continue
+    const rejected: string[] = []
+    this.db.exec("BEGIN IMMEDIATE")
+    try {
+      for (const sessionID of sessionIDs) {
+        if (!this.isAllowlisted(sessionID, senderID)) {
+          this.recordRejection(sessionID, senderID, messageID)
+          rejected.push(sessionID)
+          continue
+        }
+        stmt.run(messageID, sessionID)
+        created.push(sessionID)
       }
-      stmt.run(messageID, sessionID)
-      created.push(sessionID)
+      this.db.exec("COMMIT")
+    } catch (e) {
+      this.db.exec("ROLLBACK")
+      throw e
     }
     return { created, rejected }
   }

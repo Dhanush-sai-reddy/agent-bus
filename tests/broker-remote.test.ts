@@ -46,7 +46,7 @@ describe("cross-machine broker (remote RPC)", () => {
       kind: "task" as const, body: "over the wire", delivery: "queue" as const,
     }
     await remote.insertMessage(msg, "mcp")
-    await remote.createDeliveries(msg.id, recipients)
+    await remote.createDeliveries(msg.id, "ses_a", recipients)
     const claimed = await remote.claimDeliveries("claude-main")
     expect(claimed.map((m) => m.body)).toEqual(["over the wire"])
     expect(await remote.claimDeliveries("claude-main")).toEqual([])
@@ -94,7 +94,7 @@ describe("cross-machine broker (remote RPC)", () => {
       kind: "task" as const, body: "peek me", delivery: "queue" as const,
     }
     await remote.insertMessage(msg, "mcp")
-    await remote.createDeliveries(msg.id, ["codex-main"])
+    await remote.createDeliveries(msg.id, "ses_a", ["codex-main"])
     // peek does not claim
     expect((await remote.pendingDeliveries("codex-main")).map((m) => m.body)).toEqual(["peek me"])
     expect((await remote.pendingDeliveries("codex-main")).map((m) => m.body)).toEqual(["peek me"])
@@ -120,9 +120,9 @@ describe("cross-machine broker (remote RPC)", () => {
       from: { sessionID: "stranger" }, kind: "task" as const, body: "hi", delivery: "queue" as const,
     }
     await remote.insertMessage(m, "mcp")
-    const r = await remote.createDeliveries(m.id, ["victim"], "stranger")
+    const r = await remote.createDeliveries(m.id, "stranger", ["victim"])
     expect(r.created).toEqual([])
-    expect(r.rejected).toEqual([{ recipient: "victim", sender: "stranger" }])
+    expect(r.rejected).toEqual(["victim"])
     expect(await remote.rejectionCounts()).toEqual({ victim: 1 })
 
     const bad = new RemoteBrokerClient(url, "wrong")
