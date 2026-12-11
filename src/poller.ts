@@ -1,5 +1,19 @@
+import { appendFileSync, mkdirSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
 import type { Broker } from "./broker.js"
 import type { Inbox } from "./inbox.js"
+
+function auditRejection(recipientID: string, senderID: string, messageID: string) {
+  try {
+    const dir = process.env.AGENT_BUS_STATE_DIR || join(homedir(), ".local/share/opencode/agent-bus")
+    mkdirSync(dir, { recursive: true })
+    appendFileSync(join(dir, "wake.log"), JSON.stringify({
+      ts: Date.now(), alias: recipientID, thread: "", id: messageID,
+      result: "error", error: `allowlist rejected sender ${senderID} (plugin second line)`,
+    }) + "\n")
+  } catch { /* audit is best-effort; rejection itself already recorded in broker */ }
+}
 
 /**
  * Bus prompt for externally queued mail.
@@ -29,9 +43,23 @@ export async function pollBrokerDeliveries(deps: PollerDeps): Promise<void> {
       continue
     }
     if (claimed.length === 0) continue
+    // Second line of trust enforcement: broker createDeliveries is the first;
+    // this catches local writers that bypassed it. Rejected = consumed
+    // (already claimed), recorded, never prompted.
+    const allow = typeof deps.broker.getAllowlist === "function" ? deps.broker.getAllowlist(sessionID) : null
+    const accepted = []
     for (const message of claimed) {
+      if (allow !== null && !allow.includes(message.from.sessionID)) {
+        deps.broker.recordRejection?.(sessionID, message.from.sessionID)
+        auditRejection(sessionID, message.from.sessionID, message.id)
+        continue
+      }
+      accepted.push(message)
+    }
+    for (const message of accepted) {
       await deps.inbox.append(sessionID, message)
     }
+    if (accepted.length === 0) continue
     try {
       await deps.deliverPending(sessionID)
     } catch (error) {

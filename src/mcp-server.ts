@@ -82,9 +82,13 @@ server.registerTool("bus_send", {
     ...(a.replyTo ? { replyTo: a.replyTo } : {}),
   }
   await broker.insertMessage(message, "mcp")
-  await broker.createDeliveries(message.id, recipients)
-  const where = recipients.length ? recipients.join(", ") : "nobody (no subscribers)"
-  return text(`queued ${message.id} on ${channel} for ${where}; recipients claim it with bus_inbox`)
+  const { created, rejected } = await broker.createDeliveries(message.id, recipients, id.sessionID)
+  if (recipients.length > 0 && created.length === 0) {
+    return fail(`error: sender not allowlisted for recipient (${rejected.map((r) => r.recipient).join(", ")})`)
+  }
+  const where = created.length ? created.join(", ") : "nobody (no subscribers)"
+  const rejNote = rejected.length ? `; rejected by ${rejected.length} recipient allowlist(s)` : ""
+  return text(`queued ${message.id} on ${channel} for ${where}; recipients claim it with bus_inbox${rejNote}`)
 })
 
 server.registerTool("bus_inbox", {

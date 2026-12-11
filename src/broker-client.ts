@@ -10,7 +10,10 @@ export interface BrokerClient {
   listActiveSessions(): Promise<BrokerSession[]>
   resolve(input: { to?: BusMessage["to"]; channel: string }): Promise<string[]>
   insertMessage(message: BusMessage, source: MessageSource): Promise<void>
-  createDeliveries(messageID: string, sessionIDs: readonly string[]): Promise<void>
+  createDeliveries(messageID: string, sessionIDs: readonly string[], senderID?: string): Promise<{ created: string[]; rejected: { recipient: string; sender: string }[] }>
+  getAllowlist(recipientID: string): Promise<string[] | null>
+  setAllowlist(recipientID: string, senderIDs: readonly string[]): Promise<void>
+  rejectionCounts(): Promise<Record<string, number>>
   claimDeliveries(sessionID: string): Promise<BusMessage[]>
   pendingDeliveries(sessionID: string): Promise<BusMessage[]>
   markDeliveries(messageIDs: readonly string[], sessionID: string): Promise<void>
@@ -24,7 +27,10 @@ export class LocalBrokerClient implements BrokerClient {
   async listActiveSessions() { return this.broker.listActiveSessions() }
   async resolve(input: { to?: BusMessage["to"]; channel: string }) { return this.broker.resolve(input) }
   async insertMessage(message: BusMessage, source: MessageSource) { this.broker.insertMessage(message, source) }
-  async createDeliveries(messageID: string, sessionIDs: readonly string[]) { this.broker.createDeliveries(messageID, sessionIDs) }
+  async createDeliveries(messageID: string, sessionIDs: readonly string[], senderID?: string) { return this.broker.createDeliveries(messageID, sessionIDs, senderID) }
+  async getAllowlist(recipientID: string) { return this.broker.getAllowlist(recipientID) }
+  async setAllowlist(recipientID: string, senderIDs: readonly string[]) { this.broker.setAllowlist(recipientID, senderIDs) }
+  async rejectionCounts() { return this.broker.rejectionCounts() }
   async claimDeliveries(sessionID: string) { return this.broker.claimDeliveries(sessionID) }
   async pendingDeliveries(sessionID: string) { return this.broker.pendingDeliveries(sessionID) }
   async markDeliveries(messageIDs: readonly string[], sessionID: string) { this.broker.markDeliveries(messageIDs, sessionID) }
@@ -54,7 +60,10 @@ export class RemoteBrokerClient implements BrokerClient {
   listActiveSessions() { return this.rpc<BrokerSession[]>("listActiveSessions", []) }
   resolve(input: { to?: BusMessage["to"]; channel: string }) { return this.rpc<string[]>("resolve", [input]) }
   insertMessage(message: BusMessage, source: MessageSource) { return this.rpc<void>("insertMessage", [message, source]) }
-  createDeliveries(messageID: string, sessionIDs: readonly string[]) { return this.rpc<void>("createDeliveries", [messageID, [...sessionIDs]]) }
+  createDeliveries(messageID: string, sessionIDs: readonly string[], senderID?: string) { return this.rpc<{ created: string[]; rejected: { recipient: string; sender: string }[] }>("createDeliveries", [messageID, [...sessionIDs], senderID]) }
+  getAllowlist(recipientID: string) { return this.rpc<string[] | null>("getAllowlist", [recipientID]) }
+  setAllowlist(recipientID: string, senderIDs: readonly string[]) { return this.rpc<void>("setAllowlist", [recipientID, [...senderIDs]]) }
+  rejectionCounts() { return this.rpc<Record<string, number>>("rejectionCounts", []) }
   claimDeliveries(sessionID: string) { return this.rpc<BusMessage[]>("claimDeliveries", [sessionID]) }
   pendingDeliveries(sessionID: string) { return this.rpc<BusMessage[]>("pendingDeliveries", [sessionID]) }
   markDeliveries(messageIDs: readonly string[], sessionID: string) { return this.rpc<void>("markDeliveries", [[...messageIDs], sessionID]) }

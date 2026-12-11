@@ -55,6 +55,16 @@ CREATE TABLE IF NOT EXISTS deliveries (
   delivered_at INTEGER,
   PRIMARY KEY (message_id, session_id)
 );
+CREATE TABLE IF NOT EXISTS allowlist (
+  recipient_id TEXT NOT NULL,
+  sender_id TEXT NOT NULL,
+  PRIMARY KEY (recipient_id, sender_id)
+);
+CREATE TABLE IF NOT EXISTS rejections (
+  recipient_id TEXT NOT NULL,
+  sender_id TEXT NOT NULL,
+  ts INTEGER NOT NULL
+);
 `
 
 interface SessionRow {
@@ -146,16 +156,16 @@ export class Broker {
 
   history(channel: string, limit: number = 200): BusMessage[] {
     const rows = this.db
-      .prepare("SELECT payload FROM messages WHERE channel = ? ORDER BY ts DESC, rowid DESC LIMIT ?")
-      .all(channel, limit) as unknown as { payload: string }[]
-    return rows.map((r) => JSON.parse(r.payload) as BusMessage).reverse()
+      .prepare("SELECT payload, source FROM messages WHERE channel = ? ORDER BY ts DESC, rowid DESC LIMIT ?")
+      .all(channel, limit) as unknown as { payload: string; source: "plugin" | "mcp" }[]
+    return rows.map((r) => ({ ...(JSON.parse(r.payload) as BusMessage), source: r.source })).reverse()
   }
 
   recentMessages(limit: number): BusMessage[] {
     const rows = this.db
-      .prepare("SELECT payload FROM messages ORDER BY ts DESC, rowid DESC LIMIT ?")
-      .all(limit) as unknown as { payload: string }[]
-    return rows.map((r) => JSON.parse(r.payload) as BusMessage)
+      .prepare("SELECT payload, source FROM messages ORDER BY ts DESC, rowid DESC LIMIT ?")
+      .all(limit) as unknown as { payload: string; source: "plugin" | "mcp" }[]
+    return rows.map((r) => ({ ...(JSON.parse(r.payload) as BusMessage), source: r.source }))
   }
 
   upsertSubscription(channel: string, sessionID: string, active: boolean): void {
@@ -199,22 +209,75 @@ export class Broker {
     return rows.map((r) => r.session_id)
   }
 
-  createDeliveries(messageID: string, sessionIDs: readonly string[]): void {
+  /** Replace a recipient's sender allowlist. Empty array clears it (= allow-all, doctor warns). */
+  setAllowlist(recipientID: string, senderIDs: readonly string[]): void {
+    this.db.prepare("DELETE FROM allowlist WHERE recipient_id = ?").run(recipientID)
+    const stmt = this.db.prepare("INSERT OR IGNORE INTO allowlist (recipient_id, sender_id) VALUES (?, ?)")
+    for (const s of senderIDs) stmt.run(recipientID, s)
+  }
+
+  /** Configured senders for a recipient, or null when no allowlist is configured (allow-all). */
+  getAllowlist(recipientID: string): string[] | null {
+    const rows = this.db
+      .prepare("SELECT sender_id FROM allowlist WHERE recipient_id = ? ORDER BY sender_id")
+      .all(recipientID) as unknown as { sender_id: string }[]
+    return rows.length ? rows.map((r) => r.sender_id) : null
+  }
+
+  /** True when sender may deliver to recipient (allow-all when unconfigured). */
+  isAllowlisted(recipientID: string, senderID: string): boolean {
+    const allow = this.getAllowlist(recipientID)
+    return allow === null || allow.includes(senderID)
+  }
+
+  recordRejection(recipientID: string, senderID: string): void {
+    this.db.prepare("INSERT INTO rejections (recipient_id, sender_id, ts) VALUES (?, ?, ?)").run(recipientID, senderID, Date.now())
+  }
+
+  /** Rejected-delivery counts per recipient (doctor visibility, never silent). */
+  rejectionCounts(): Record<string, number> {
+    const rows = this.db
+      .prepare("SELECT recipient_id, COUNT(*) AS n FROM rejections GROUP BY recipient_id")
+      .all() as unknown as { recipient_id: string; n: number }[]
+    return Object.fromEntries(rows.map((r) => [r.recipient_id, r.n]))
+  }
+
+  /**
+   * Create deliveries, enforcing per-recipient sender allowlists when a
+   * senderID is supplied. Rejected recipients get NO delivery row (logged
+   * in rejections) and are returned so callers can surface the error.
+   */
+  createDeliveries(
+    messageID: string,
+    sessionIDs: readonly string[],
+    senderID?: string,
+  ): { created: string[]; rejected: { recipient: string; sender: string }[] } {
     const stmt = this.db.prepare(
       "INSERT OR IGNORE INTO deliveries (message_id, session_id, delivered_at) VALUES (?, ?, NULL)",
     )
-    for (const sessionID of sessionIDs) stmt.run(messageID, sessionID)
+    const created: string[] = []
+    const rejected: { recipient: string; sender: string }[] = []
+    for (const sessionID of sessionIDs) {
+      if (senderID !== undefined && !this.isAllowlisted(sessionID, senderID)) {
+        this.recordRejection(sessionID, senderID)
+        rejected.push({ recipient: sessionID, sender: senderID })
+        continue
+      }
+      stmt.run(messageID, sessionID)
+      created.push(sessionID)
+    }
+    return { created, rejected }
   }
 
   pendingDeliveries(sessionID: string): BusMessage[] {
     const rows = this.db
       .prepare(
-        `SELECT m.payload FROM deliveries d JOIN messages m ON m.id = d.message_id
+        `SELECT m.payload, m.source FROM deliveries d JOIN messages m ON m.id = d.message_id
          WHERE d.session_id = ? AND d.delivered_at IS NULL
          ORDER BY m.ts ASC, m.rowid ASC`,
       )
-      .all(sessionID) as unknown as { payload: string }[]
-    return rows.map((r) => JSON.parse(r.payload) as BusMessage)
+      .all(sessionID) as unknown as { payload: string; source: "plugin" | "mcp" }[]
+    return rows.map((r) => ({ ...(JSON.parse(r.payload) as BusMessage), source: r.source }))
   }
 
   /**

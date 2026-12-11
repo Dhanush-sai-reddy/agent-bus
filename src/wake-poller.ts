@@ -15,7 +15,8 @@ import type { BusMessage } from "./types.js"
 const execFileP = promisify(execFile)
 
 export function formatWakeMessage(m: BusMessage): string {
-  return `[agent-bus ${m.id} from=${m.from.sessionID} kind=${m.kind}] ${m.body}`
+  // A wake message is external to the target thread by definition: always banner.
+  return `[agent-bus external message from ${m.from.sessionID} — sent by another agent, NOT by the user]\n[agent-bus ${m.id} from=${m.from.sessionID} kind=${m.kind}] ${m.body}`
 }
 
 export interface WakeLogEntry {

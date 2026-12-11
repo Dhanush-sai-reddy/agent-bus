@@ -7,6 +7,8 @@ import { dirname, join } from "node:path"
 export interface WakeMapping {
   thread: string
   mappedAt: number
+  /** Sender allowlist captured at enrollment (receive-side trust). */
+  allowSenders?: string[]
 }
 export type WakeMap = Record<string, WakeMapping>
 

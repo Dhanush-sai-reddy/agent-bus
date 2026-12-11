@@ -105,4 +105,28 @@ describe("cross-machine broker (remote RPC)", () => {
     await expect(bad.pendingDeliveries("codex-main")).rejects.toThrow(/401/)
     await expect(bad.markDeliveries([msg.id], "codex-main")).rejects.toThrow(/401/)
   })
+
+  it("trust allowlist parity over RPC (set/get, rejection, wrong-token)", async () => {
+    const url = await startServer()
+    const remote = new RemoteBrokerClient(url, "tok1")
+    await remote.upsertSession({ sessionID: "victim" })
+    await remote.upsertSession({ sessionID: "friend" })
+    await remote.setAllowlist("victim", ["friend"])
+    expect(await remote.getAllowlist("victim")).toEqual(["friend"])
+    expect(await remote.getAllowlist("friend")).toBeNull()
+
+    const m = {
+      id: crypto.randomUUID(), ts: Date.now(), channel: "default",
+      from: { sessionID: "stranger" }, kind: "task" as const, body: "hi", delivery: "queue" as const,
+    }
+    await remote.insertMessage(m, "mcp")
+    const r = await remote.createDeliveries(m.id, ["victim"], "stranger")
+    expect(r.created).toEqual([])
+    expect(r.rejected).toEqual([{ recipient: "victim", sender: "stranger" }])
+    expect(await remote.rejectionCounts()).toEqual({ victim: 1 })
+
+    const bad = new RemoteBrokerClient(url, "wrong")
+    await expect(bad.setAllowlist("victim", ["x"])).rejects.toThrow(/401/)
+    await expect(bad.getAllowlist("victim")).rejects.toThrow(/401/)
+  })
 })

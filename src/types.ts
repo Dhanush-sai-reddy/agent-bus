@@ -8,6 +8,8 @@ export interface BusMessage {
   kind: "task" | "result" | "note" | "receipt"
   body: string
   delivery: "steer" | "queue"
+  /** Origin transport, attached by the broker on read (not in payload). */
+  source?: "plugin" | "mcp"
   /** Switch the recipient's model before prompting, as "provider/model-id". */
   model?: string
 }

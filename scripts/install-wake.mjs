@@ -102,8 +102,29 @@ function mcpLaunch() {
   return { command: join(ROOT, "node_modules/.bin/tsx"), args: [join(ROOT, "src/mcp-server.ts")] }
 }
 
+function writeAllowlistToLocalDb(alias, senders) {
+  if (DRY) { console.log(`[dry-run] would set allowlist for ${alias}: [${senders.join(", ")}]`); return }
+  // Local-mode enrollment capture. Remote mode (AGENT_BUS_URL) enforcement
+  // lives server-side; set allowlists there via broker RPC/admin - noted, not faked here.
+  if (process.env.AGENT_BUS_URL) { console.log("remote broker mode: allowlist not written locally (set server-side)"); return }
+  const dbPath = process.env.AGENT_BUS_DB || join(STATE_DIR, "broker.db")
+  try {
+    const db = new DatabaseSync(dbPath)
+    db.exec(`CREATE TABLE IF NOT EXISTS allowlist (recipient_id TEXT NOT NULL, sender_id TEXT NOT NULL, PRIMARY KEY (recipient_id, sender_id));
+             CREATE TABLE IF NOT EXISTS rejections (recipient_id TEXT NOT NULL, sender_id TEXT NOT NULL, ts INTEGER NOT NULL);`)
+    db.prepare("DELETE FROM allowlist WHERE recipient_id = ?").run(alias)
+    const stmt = db.prepare("INSERT OR IGNORE INTO allowlist (recipient_id, sender_id) VALUES (?, ?)")
+    for (const s of senders) stmt.run(alias, s)
+    db.close()
+    console.log(`allowlist for ${alias}: [${senders.join(", ")}]`)
+  } catch (e) {
+    console.log(`allowlist write skipped (${e.message}) - map entry still records intent; doctor will warn unprotected until rows exist`)
+  }
+}
+
 function install() {
   const alias = argValue("--alias", ALIAS_DEFAULT)
+  const allowSenders = argValue("--allow", "").split(",").map((s) => s.trim()).filter(Boolean)
   let thread = argValue("--thread", null)
   if (!thread) {
     const choices = listRecentThreads(5)
@@ -126,8 +147,10 @@ function install() {
       "--", launch.command, ...launch.args])
   }
   const map = loadMap()
-  map[alias] = { thread, mappedAt: Date.now() }
+  map[alias] = { thread, mappedAt: Date.now(), ...(allowSenders.length ? { allowSenders } : {}) }
   saveMap(map)
+  if (allowSenders.length) writeAllowlistToLocalDb(alias, allowSenders)
+  else console.log("no --allow given: recipient unprotected until allowlist set (doctor warns)")
   console.log(DRY ? `[dry-run] wake-map would update: ${alias} -> ${thread}` : `wake-map updated: ${alias} -> ${thread}`)
   console.log("next: surfaces on next run / resume where daemon supports (wake is queued-into-thread, not live-chat injection)")
   console.log(`start poller: AGENT_BUS_SESSION_ID=${alias} node ${join(ROOT, "dist/wake-poller.js")}  (or tsx src/wake-poller.ts in dev)`)
@@ -166,6 +189,8 @@ function doctor() {
   if (!aliases.length) console.log("wake-map: empty (pull-only for all aliases - run install --codex --thread <uuid>)")
   // pending counts per alias via read-only sqlite when available
   let counts = {}
+  let allowlists = {}
+  let rejectionCounts = {}
   try {
     const dbPath = process.env.AGENT_BUS_DB || join(STATE_DIR, "broker.db")
     if (existsSync(dbPath)) {
@@ -174,6 +199,14 @@ function doctor() {
         const row = db.prepare("SELECT COUNT(*) AS n FROM deliveries WHERE delivered_at IS NULL AND session_id = ?").get(alias)
         counts[alias] = row?.n ?? 0
       }
+      try {
+        for (const [alias] of Object.entries(map)) {
+          const rows = db.prepare("SELECT sender_id FROM allowlist WHERE recipient_id = ? ORDER BY sender_id").all(alias)
+          allowlists[alias] = rows.map((r) => r.sender_id)
+          const rej = db.prepare("SELECT COUNT(*) AS n FROM rejections WHERE recipient_id = ?").get(alias)
+          rejectionCounts[alias] = rej?.n ?? 0
+        }
+      } catch { /* trust tables may not exist yet on old DBs */ }
       db.close()
     }
   } catch { /* doctor still useful without counts */ }
@@ -188,6 +221,10 @@ function doctor() {
     const hooked = pidStatus.startsWith("alive")
     console.log(`- alias=${alias} sender-alias=${alias} wake-target-thread=${m.thread} mappedAt=${new Date(m.mappedAt).toISOString()}`)
     console.log(`  mode: ${hooked ? "hooked (wake poller alive)" : "pull-only (mapped, poller not running)"} pending=${counts[alias] ?? "?"} lastWake=${lastWake[alias] ? JSON.stringify(lastWake[alias]) : "none"}`)
+    const allow = allowlists[alias]
+    const hasAllow = (allow && allow.length > 0) || (m.allowSenders && m.allowSenders.length > 0)
+    if (hasAllow) console.log(`  trust: allowlist=[${(allow?.length ? allow : m.allowSenders).join(", ")}] rejected=${rejectionCounts[alias] ?? 0}`)
+    else console.log(`  trust: WARNING unprotected recipient (no allowlist configured) rejected=${rejectionCounts[alias] ?? 0}`)
   }
 }
 

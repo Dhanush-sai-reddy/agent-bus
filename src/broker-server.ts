@@ -9,6 +9,7 @@ const METHODS = [
   "upsertSession", "listActiveSessions", "resolve", "insertMessage",
   "createDeliveries", "claimDeliveries", "upsertSubscription",
   "pendingDeliveries", "markDeliveries",
+  "getAllowlist", "setAllowlist", "rejectionCounts",
 ] as const
 
 export function createBrokerServer(broker: Broker, opts: { token: string }): Server {

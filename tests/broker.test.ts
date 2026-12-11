@@ -47,7 +47,7 @@ describe("Broker", () => {
     const b = new Broker(":memory:")
     const m = msg("m1", { to: { agent: "review" }, model: "groq/openai/gpt-oss-120b", replyTo: "m0" })
     b.insertMessage(m, "mcp")
-    expect(b.history("workers")[0]).toEqual(m)
+    expect(b.history("workers")[0]).toEqual({ ...m, source: "mcp" })
     b.close()
   })
 

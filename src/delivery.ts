@@ -35,7 +35,11 @@ export interface SessionGateway {
 }
 
 export function formatForAgent(message: BusMessage): string {
-  return `[agent-bus ${message.id} from=${message.from.sessionID} kind=${message.kind}] ${message.body}`
+  const envelope = `[agent-bus ${message.id} from=${message.from.sessionID} kind=${message.kind}] ${message.body}`
+  if (message.source === "mcp") {
+    return `[agent-bus external message from ${message.from.sessionID} — sent by another agent, NOT by the user]\n${envelope}`
+  }
+  return envelope
 }
 
 export interface DeliveryDeps {

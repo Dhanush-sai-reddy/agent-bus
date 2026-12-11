@@ -62,7 +62,7 @@ describe("broker poller (bus prompt for external messages)", () => {
     expect(s.prompts).toEqual([
       {
         sessionID: "ses_b",
-        text: "[agent-bus m1 from=ses_ext kind=task] do the thing",
+        text: "[agent-bus external message from ses_ext — sent by another agent, NOT by the user]\n[agent-bus m1 from=ses_ext kind=task] do the thing",
         delivery: "queue",
       },
     ])
