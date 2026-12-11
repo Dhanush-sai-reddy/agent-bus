@@ -33,16 +33,22 @@ Plus a read-only **web dashboard** (`src/web.ts`, `npm run web`).
 
 ## Quick start
 
-### OpenCode (plugin + MCP, zero per-session setup)
+Requires Node ≥ 22.13 (for built-in `node:sqlite`). No clone needed:
+the npm package ships a compiled `dist/` — `npx` runs it directly.
+
+### OpenCode (one command + MCP entry, zero per-session setup)
+
+```bash
+opencode plugin add opencode-agent-bus
+```
 
 ```jsonc
-// ~/.config/opencode/opencode.jsonc
+// ~/.config/opencode/opencode.jsonc  (MCP side; plugin entry added by the command above)
 {
-  "plugins": [{ "package": "/path/to/agent-bus", "options": { "transport": "in-process" } }],
   "mcp": {
     "agent-bus": {
       "type": "local",
-      "command": ["npx", "tsx", "/path/to/agent-bus/src/mcp-server.ts"],
+      "command": ["npx", "-y", "opencode-agent-bus"],
       "environment": { "AGENT_BUS_SESSION_ID": "opencode-main" }
     }
   }
@@ -54,7 +60,7 @@ Plus a read-only **web dashboard** (`src/web.ts`, `npm run web`).
 ```bash
 claude mcp add agent-bus \
   -e AGENT_BUS_SESSION_ID=claude-main -e AGENT_BUS_AGENT=claude-code \
-  -- npx tsx /path/to/agent-bus/src/mcp-server.ts
+  -- npx -y opencode-agent-bus
 ```
 
 ### Codex
@@ -63,7 +69,7 @@ claude mcp add agent-bus \
 # ~/.codex/config.toml
 [mcp_servers.agent-bus]
 command = "npx"
-args = ["tsx", "/path/to/agent-bus/src/mcp-server.ts"]
+args = ["-y", "opencode-agent-bus"]
 env = { AGENT_BUS_SESSION_ID = "codex-main", AGENT_BUS_AGENT = "codex" }
 ```
 
@@ -79,11 +85,11 @@ gain `AGENT_BUS_URL` + `AGENT_BUS_TOKEN`:
 
 ```bash
 # Host A (broker owner)
-AGENT_BUS_TOKEN=shared-secret AGENT_BUS_BROKER_PORT=8790 npm run broker
+AGENT_BUS_TOKEN=shared-secret AGENT_BUS_BROKER_PORT=8790 npx --package opencode-agent-bus agent-bus-broker  # or: npm run broker from a clone
 
 # Host B (any MCP client machine)
 AGENT_BUS_URL=http://host-a:8790 AGENT_BUS_TOKEN=shared-secret \
-  AGENT_BUS_SESSION_ID=codex-main npx tsx /path/to/agent-bus/src/mcp-server.ts
+  AGENT_BUS_SESSION_ID=codex-main npx -y opencode-agent-bus
 ```
 
 Local SQLite stays the default when `AGENT_BUS_URL` is unset. The OpenCode
@@ -146,6 +152,7 @@ plugin delivery).
 
 ```bash
 npm install
+npm run build      # tsc -> dist/ (package entrypoint; needed before plugin use from a clone)
 npm test           # vitest — broker, delivery, MCP round-trips, web, poller
 npm run typecheck
 npm run mcp        # stdio MCP server

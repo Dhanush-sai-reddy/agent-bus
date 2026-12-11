@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // Generic wake poller (Codex wave 1): peek -> codex queue -> mark delivered
 // only on success (at-least-once). Failures stay pending and visible in the
 // wake log + doctor; crash-window duplicates are suppressed via the log.

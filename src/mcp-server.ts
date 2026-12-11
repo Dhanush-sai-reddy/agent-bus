@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // Official-SDK MCP server over the shared Broker (stdio transport).
 // Agent/framework agnostic: identity from env or explicit arg, any-string ids
 // (exact-id resolve first, then agent name), sessionID optional in schemas.

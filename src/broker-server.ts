@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // Cross-machine broker server: owns a Broker (SQLite file on this host) and
 // serves it over authenticated HTTP JSON-RPC. Remote MCP servers on other
 // machines/clients connect via AGENT_BUS_URL + AGENT_BUS_TOKEN.

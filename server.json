@@ -1,0 +1,15 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.dhanush-sai-reddy/agent-bus",
+  "title": "agent-bus",
+  "description": "Shared message bus for AI coding agents: OpenCode sessions prompt each other in-context, and any MCP client (Codex, Claude Code, Hermes, Gemini) joins the same bus over stdio MCP. Task handoff with allowlist trust, receipts, and cross-machine broker mode.",
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "opencode-agent-bus",
+      "version": "0.1.0",
+      "transport": { "type": "stdio" }
+    }
+  ]
+}
