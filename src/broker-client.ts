@@ -14,6 +14,9 @@ export interface BrokerClient {
   getAllowlist(recipientID: string): Promise<string[] | null>
   setAllowlist(recipientID: string, senderIDs: readonly string[]): Promise<void>
   rejectionCounts(): Promise<Record<string, number>>
+  getSteeringPolicy(recipientID: string): Promise<"nobody" | "allowlist" | "all">
+  setSteeringPolicy(recipientID: string, mode: "nobody" | "allowlist" | "all"): Promise<void>
+  resolveDeliveryMode(recipientID: string, senderID: string, requested: "steer" | "queue"): Promise<"steer" | "queue">
   claimDeliveries(sessionID: string): Promise<BusMessage[]>
   pendingDeliveries(sessionID: string): Promise<BusMessage[]>
   markDeliveries(messageIDs: readonly string[], sessionID: string): Promise<void>
@@ -31,6 +34,9 @@ export class LocalBrokerClient implements BrokerClient {
   async getAllowlist(recipientID: string) { return this.broker.getAllowlist(recipientID) }
   async setAllowlist(recipientID: string, senderIDs: readonly string[]) { this.broker.setAllowlist(recipientID, senderIDs) }
   async rejectionCounts() { return this.broker.rejectionCounts() }
+  async getSteeringPolicy(recipientID: string) { return this.broker.getSteeringPolicy(recipientID) }
+  async setSteeringPolicy(recipientID: string, mode: "nobody" | "allowlist" | "all") { this.broker.setSteeringPolicy(recipientID, mode) }
+  async resolveDeliveryMode(recipientID: string, senderID: string, requested: "steer" | "queue") { return this.broker.resolveDeliveryMode(recipientID, senderID, requested) }
   async claimDeliveries(sessionID: string) { return this.broker.claimDeliveries(sessionID) }
   async pendingDeliveries(sessionID: string) { return this.broker.pendingDeliveries(sessionID) }
   async markDeliveries(messageIDs: readonly string[], sessionID: string) { this.broker.markDeliveries(messageIDs, sessionID) }
@@ -64,6 +70,9 @@ export class RemoteBrokerClient implements BrokerClient {
   getAllowlist(recipientID: string) { return this.rpc<string[] | null>("getAllowlist", [recipientID]) }
   setAllowlist(recipientID: string, senderIDs: readonly string[]) { return this.rpc<void>("setAllowlist", [recipientID, [...senderIDs]]) }
   rejectionCounts() { return this.rpc<Record<string, number>>("rejectionCounts", []) }
+  getSteeringPolicy(recipientID: string) { return this.rpc<"nobody" | "allowlist" | "all">("getSteeringPolicy", [recipientID]) }
+  setSteeringPolicy(recipientID: string, mode: "nobody" | "allowlist" | "all") { return this.rpc<void>("setSteeringPolicy", [recipientID, mode]) }
+  resolveDeliveryMode(recipientID: string, senderID: string, requested: "steer" | "queue") { return this.rpc<"steer" | "queue">("resolveDeliveryMode", [recipientID, senderID, requested]) }
   claimDeliveries(sessionID: string) { return this.rpc<BusMessage[]>("claimDeliveries", [sessionID]) }
   pendingDeliveries(sessionID: string) { return this.rpc<BusMessage[]>("pendingDeliveries", [sessionID]) }
   markDeliveries(messageIDs: readonly string[], sessionID: string) { return this.rpc<void>("markDeliveries", [[...messageIDs], sessionID]) }

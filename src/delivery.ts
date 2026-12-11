@@ -47,6 +47,16 @@ export interface DeliveryDeps {
   inbox: Inbox
   registry: () => Promise<readonly SessionSummary[]>
   subscribers: (channel: string) => Promise<string[]>
+  /**
+   * Recipient-side steering resolver. FAIL-SAFE PIN: when absent, every
+   * delivery downgrades to "queue" - a missing resolver must never fall
+   * back to honoring a sender's steer request.
+   */
+  resolveSteering?: (
+    recipientID: string,
+    senderID: string,
+    requested: "steer" | "queue",
+  ) => Promise<"steer" | "queue"> | "steer" | "queue"
 }
 
 export interface DeliveryResult {
@@ -130,10 +140,15 @@ export class Delivery {
       }
       await this.deps.gateway.switchModel({ sessionID, model })
     }
+    // Single enforcement point (deliver + retryPending both funnel here):
+    // recipient policy decides steer vs queue; no resolver wired = queue.
+    const effectiveDelivery = this.deps.resolveSteering
+      ? await this.deps.resolveSteering(sessionID, message.from.sessionID, message.delivery)
+      : "queue"
     await this.deps.gateway.prompt({
       sessionID,
       text: formatForAgent(message),
-      delivery: message.delivery,
+      delivery: effectiveDelivery,
     })
     await this.deps.inbox.markDelivered(sessionID, message.id)
   }

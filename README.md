@@ -120,6 +120,9 @@ plugin delivery).
 
 ## Honest limitations
 
+- **Steer is recipient-granted; default is queue.** Updates changed the
+  steer default: senders request `steer`, recipients decide
+  (`steering-from: nobody|allowlist|all`, default `nobody`).
 - **Sender trust is allowlist-based (v1).** Sender identity is self-declared;
   per-recipient allowlists gate delivery creation and external messages are
   bannered, but a listed id can still be spoofed by anyone holding the

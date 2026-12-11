@@ -3,6 +3,9 @@ import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { mkdirSync } from "node:fs"
 import type { BusMessage } from "./types.js"
+import { resolveSteeringMode, type DeliveryMode, type SteeringMode } from "./steering.js"
+
+export type { SteeringMode, DeliveryMode }
 
 /** Broker file location: explicit arg, then $AGENT_BUS_DB, then the default under ~/.local/share. */
 export function resolveBrokerPath(explicit?: string): string {
@@ -63,6 +66,10 @@ CREATE TABLE IF NOT EXISTS allowlist (
 CREATE TABLE IF NOT EXISTS trust_policy (
   recipient_id TEXT PRIMARY KEY,
   configured_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS steering_policy (
+  recipient_id TEXT PRIMARY KEY,
+  mode TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS rejections (
   recipient_id TEXT NOT NULL,
@@ -259,6 +266,23 @@ export class Broker {
       .prepare("SELECT recipient_id, COUNT(*) AS n FROM rejections GROUP BY recipient_id")
       .all() as unknown as { recipient_id: string; n: number }[]
     return Object.fromEntries(rows.map((r) => [r.recipient_id, r.n]))
+  }
+
+  /** Recipient steering policy; unconfigured defaults to "nobody" (queue-only). */
+  getSteeringPolicy(recipientID: string): SteeringMode {
+    const row = this.db.prepare("SELECT mode FROM steering_policy WHERE recipient_id = ?").get(recipientID) as unknown as { mode: SteeringMode } | undefined
+    return row?.mode ?? "nobody"
+  }
+
+  setSteeringPolicy(recipientID: string, mode: SteeringMode): void {
+    this.db.prepare(
+      "INSERT INTO steering_policy (recipient_id, mode) VALUES (?, ?) ON CONFLICT(recipient_id) DO UPDATE SET mode = excluded.mode",
+    ).run(recipientID, mode)
+  }
+
+  /** Effective delivery mode for (recipient, sender, requested) under current policy+allowlist. */
+  resolveDeliveryMode(recipientID: string, senderID: string, requested: DeliveryMode): DeliveryMode {
+    return resolveSteeringMode(this.getSteeringPolicy(recipientID), this.getAllowlist(recipientID), senderID, requested)
   }
 
   /**

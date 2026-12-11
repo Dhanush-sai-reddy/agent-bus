@@ -125,9 +125,28 @@ function writeAllowlistToLocalDb(alias, senders) {
   }
 }
 
+function writeSteeringToLocalDb(alias, mode) {
+  if (DRY) { console.log(`[dry-run] would set steering policy ${alias} -> ${mode}`); return }
+  if (process.env.AGENT_BUS_URL) { console.log("remote broker mode: steering policy not written locally (set server-side)"); return }
+  const dbPath = process.env.AGENT_BUS_DB || join(STATE_DIR, "broker.db")
+  try {
+    const db = new DatabaseSync(dbPath)
+    db.exec("CREATE TABLE IF NOT EXISTS steering_policy (recipient_id TEXT PRIMARY KEY, mode TEXT NOT NULL);")
+    db.prepare("INSERT INTO steering_policy (recipient_id, mode) VALUES (?, ?) ON CONFLICT(recipient_id) DO UPDATE SET mode = excluded.mode").run(alias, mode)
+    db.close()
+    console.log(`steering policy for ${alias}: ${mode}`)
+  } catch (e) {
+    console.log(`steering policy write skipped (${e.message})`)
+  }
+}
+
 function install() {
   const alias = argValue("--alias", ALIAS_DEFAULT)
   const allowSenders = argValue("--allow", "").split(",").map((s) => s.trim()).filter(Boolean)
+  const steerMode = argValue("--steer", null)
+  if (steerMode !== null && !["nobody", "allowlist", "all"].includes(steerMode)) {
+    console.error(`invalid --steer "${steerMode}" (expected nobody|allowlist|all)`); process.exit(2)
+  }
   let thread = argValue("--thread", null)
   if (!thread) {
     const choices = listRecentThreads(5)
@@ -150,8 +169,9 @@ function install() {
       "--", launch.command, ...launch.args])
   }
   const map = loadMap()
-  map[alias] = { thread, mappedAt: Date.now(), ...(allowSenders.length ? { allowSenders } : {}) }
+  map[alias] = { thread, mappedAt: Date.now(), ...(allowSenders.length ? { allowSenders } : {}), ...(steerMode ? { steering: steerMode } : {}) }
   saveMap(map)
+  if (steerMode) writeSteeringToLocalDb(alias, steerMode)
   // Enrollment always writes the trust-policy marker: configured-empty (no
   // --allow) = deny-all, distinct from never-enrolled unconfigured allow-all.
   writeAllowlistToLocalDb(alias, allowSenders)
@@ -197,6 +217,7 @@ function doctor() {
   let allowlists = {}
   let rejectionCounts = {}
   let policies = {}
+  let steeringModes = {}
   try {
     const dbPath = process.env.AGENT_BUS_DB || join(STATE_DIR, "broker.db")
     if (existsSync(dbPath)) {
@@ -210,6 +231,7 @@ function doctor() {
           const rows = db.prepare("SELECT sender_id FROM allowlist WHERE recipient_id = ? ORDER BY sender_id").all(alias)
           allowlists[alias] = rows.map((r) => r.sender_id)
           try { policies[alias] = !!db.prepare("SELECT recipient_id FROM trust_policy WHERE recipient_id = ?").get(alias) } catch { policies[alias] = false }
+          try { steeringModes[alias] = db.prepare("SELECT mode FROM steering_policy WHERE recipient_id = ?").get(alias)?.mode ?? null } catch { steeringModes[alias] = null }
           const rej = db.prepare("SELECT COUNT(*) AS n FROM rejections WHERE recipient_id = ?").get(alias)
           rejectionCounts[alias] = rej?.n ?? 0
         }
@@ -234,6 +256,8 @@ function doctor() {
     if (!configured) console.log(`  trust: WARNING unprotected recipient (unconfigured, allow-all) rejected=${rejectionCounts[alias] ?? 0}`)
     else if (!senders.length) console.log(`  trust: configured-empty (deny-all) rejected=${rejectionCounts[alias] ?? 0}`)
     else console.log(`  trust: allowlist=[${senders.join(", ")}] rejected=${rejectionCounts[alias] ?? 0}`)
+    const steerMode = steeringModes[alias] ?? m.steering ?? null
+    console.log(steerMode ? `  steering: ${steerMode} (configured)` : `  steering: nobody (default)`)
   }
 }
 

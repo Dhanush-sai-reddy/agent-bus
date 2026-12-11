@@ -77,7 +77,15 @@ export async function runWakeOnce(
       continue
     }
     try {
-      await queueFn(thread, formatWakeMessage(m), opts.resume ?? false)
+      // --resume is the steer-equivalent: only when recipient policy allows
+      // this sender to steer. Resolution failure fails safe to plain queue.
+      let effectiveResume = false
+      if (opts.resume) {
+        try {
+          effectiveResume = (await client.resolveDeliveryMode(alias, m.from.sessionID, "steer")) === "steer"
+        } catch { effectiveResume = false }
+      }
+      await queueFn(thread, formatWakeMessage(m), effectiveResume)
       done.add(m.id)
       log({ ts: Date.now(), alias, thread, id: m.id, result: "queued" })
       await client.markDeliveries([m.id], alias)

@@ -8,6 +8,7 @@ import { applyRegistryEvent, buildRegistry } from "./registry.js"
 import { createStorageStore } from "./store.js"
 import { Broker, resolveBrokerPath } from "./broker.js"
 import { busInboxTool, busSendTool, busSubscribeTool, busUnsubscribeTool } from "./tools.js"
+import { resolveSteeringMode, type SteeringMode } from "./steering.js"
 import { createInProcessTransport } from "./transport/in-process.js"
 import { SqliteTransport } from "./transport/sqlite.js"
 import { DEFAULT_LIMITS } from "./types.js"
@@ -19,6 +20,10 @@ interface AgentBusOptions {
   historyLimit?: number
   rateLimitPerMinute?: number
   maxBodyBytes?: number
+  /** In-process steering policy (broker-backed modes read steering_policy instead). Default nobody. */
+  steeringFrom?: SteeringMode
+  /** In-process allowlist senders used when steeringFrom is "allowlist". */
+  allowSenders?: string[]
 }
 
 export default Plugin.define({
@@ -115,6 +120,12 @@ export default Plugin.define({
       inbox,
       registry: async () => [...registry.values()],
       subscribers: (channel) => bus.subscribers(channel),
+      // Recipient authority: broker-backed modes read steering_policy +
+      // trust allowlist; in-process uses plugin options. Default nobody.
+      resolveSteering: broker
+        ? (recipientID, senderID, requested) => broker.resolveDeliveryMode(recipientID, senderID, requested)
+        : (_recipientID, senderID, requested) =>
+            resolveSteeringMode(options.steeringFrom ?? "nobody", options.allowSenders ?? null, senderID, requested),
     })
     bus = new Bus({
       transport,

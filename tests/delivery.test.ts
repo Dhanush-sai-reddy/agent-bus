@@ -39,6 +39,8 @@ describe("Delivery", () => {
       inbox,
       registry: async () => [{ sessionID: "s2" }],
       subscribers: async () => [],
+      // Recipient policy "all" for this test: steer honored as requested.
+      resolveSteering: async (_r, _s, requested) => requested,
     })
     const result = await d.deliver(msg("a", { sessionID: "s2" }))
     expect(result.delivered).toEqual(["s2"])

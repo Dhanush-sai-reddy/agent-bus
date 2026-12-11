@@ -68,9 +68,11 @@ describe("plugin wiring", () => {
     const out = await send.execute({ to: "ses_s1", body: "go", delivery: "steer" }, { sessionID: "s2" })
     expect(out.content).toContain("delivered to ses_s1")
     expect(prompts.length).toBe(1)
+    // Steer-toggle default: unconfigured recipient policy is nobody, so a
+    // sender steer request downgrades to queue (recipient authority).
     expect(prompts[0]).toMatchObject({
       sessionID: "ses_s1",
-      delivery: "steer",
+      delivery: "queue",
       metadata: { source: "agent-bus" },
     })
     expect(prompts[0].text).toMatch(/^\[agent-bus .+ from=s2 kind=note\] go$/)

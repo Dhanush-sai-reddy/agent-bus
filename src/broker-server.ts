@@ -11,6 +11,7 @@ const METHODS = [
   "createDeliveries", "claimDeliveries", "upsertSubscription",
   "pendingDeliveries", "markDeliveries",
   "getAllowlist", "setAllowlist", "rejectionCounts",
+  "getSteeringPolicy", "setSteeringPolicy", "resolveDeliveryMode",
 ] as const
 
 export function createBrokerServer(broker: Broker, opts: { token: string }): Server {
