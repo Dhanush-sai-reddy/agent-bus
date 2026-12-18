@@ -39,7 +39,7 @@ the npm package ships a compiled `dist/` — `npx` runs it directly.
 ### OpenCode (one command + MCP entry, zero per-session setup)
 
 ```bash
-opencode plugin add opencode-agent-bus
+opencode plugin add agent-bus
 ```
 
 ```jsonc
@@ -48,7 +48,7 @@ opencode plugin add opencode-agent-bus
   "mcp": {
     "agent-bus": {
       "type": "local",
-      "command": ["npx", "-y", "opencode-agent-bus"],
+      "command": ["npx", "-y", "agent-bus"],
       "environment": { "AGENT_BUS_SESSION_ID": "opencode-main" }
     }
   }
@@ -60,7 +60,7 @@ opencode plugin add opencode-agent-bus
 ```bash
 claude mcp add agent-bus \
   -e AGENT_BUS_SESSION_ID=claude-main -e AGENT_BUS_AGENT=claude-code \
-  -- npx -y opencode-agent-bus
+  -- npx -y agent-bus
 ```
 
 ### Codex
@@ -69,7 +69,7 @@ claude mcp add agent-bus \
 # ~/.codex/config.toml
 [mcp_servers.agent-bus]
 command = "npx"
-args = ["-y", "opencode-agent-bus"]
+args = ["-y", "agent-bus"]
 env = { AGENT_BUS_SESSION_ID = "codex-main", AGENT_BUS_AGENT = "codex" }
 ```
 
@@ -85,11 +85,11 @@ gain `AGENT_BUS_URL` + `AGENT_BUS_TOKEN`:
 
 ```bash
 # Host A (broker owner)
-AGENT_BUS_TOKEN=shared-secret AGENT_BUS_BROKER_PORT=8790 npx --package opencode-agent-bus agent-bus-broker  # or: npm run broker from a clone
+AGENT_BUS_TOKEN=shared-secret AGENT_BUS_BROKER_PORT=8790 npx --package agent-bus agent-bus-broker  # or: npm run broker from a clone
 
 # Host B (any MCP client machine)
 AGENT_BUS_URL=http://host-a:8790 AGENT_BUS_TOKEN=shared-secret \
-  AGENT_BUS_SESSION_ID=codex-main npx -y opencode-agent-bus
+  AGENT_BUS_SESSION_ID=codex-main npx -y agent-bus
 ```
 
 Local SQLite stays the default when `AGENT_BUS_URL` is unset. The OpenCode
@@ -105,7 +105,7 @@ broker, the other connects directly. No hosted service involved:
 ```bash
 # Machine A: start broker (pick a token, remember it)
 export AGENT_BUS_TOKEN=$(openssl rand -hex 16)
-AGENT_BUS_BROKER_PORT=8790 npx --package opencode-agent-bus agent-bus-broker
+AGENT_BUS_BROKER_PORT=8790 npx --package agent-bus agent-bus-broker
 # Machine A reachable at http://<a-ip-or-tailscale-name>:8790 (open that port
 # on A's firewall, or use a private network like Tailscale)
 
