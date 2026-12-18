@@ -1,5 +1,5 @@
 {
-  "name": "agent-bus",
+  "name": "agent_bus",
   "version": "0.1.0",
   "description": "Agent-to-agent messaging bus for OpenCode sessions",
   "type": "module",
@@ -14,7 +14,7 @@
     "LICENSE"
   ],
   "bin": {
-    "agent-bus": "./dist/mcp-server.js",
+    "agent_bus": "./dist/mcp-server.js",
     "agent-bus-mcp": "./dist/mcp-server.js",
     "agent-bus-broker": "./dist/broker-server.js",
     "agent-bus-install": "./scripts/install-wake.mjs"
@@ -34,7 +34,7 @@
   },
   "keywords": ["mcp", "agent", "multi-agent", "message-bus", "ai"],
   "license": "MIT",
-  "mcpName": "io.github.dhanush-sai-reddy/agent-bus",
+  "mcpName": "io.github.dhanush-sai-reddy/agent_bus",
   "repository": {
     "type": "git",
     "url": "https://github.com/Dhanush-sai-reddy/agent-bus.git"

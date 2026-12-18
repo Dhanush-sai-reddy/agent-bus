@@ -10,7 +10,7 @@ import type { BusMessage } from "./types.js"
 
 // Local SQLite broker by default; AGENT_BUS_URL+AGENT_BUS_TOKEN ⇒ remote broker server.
 const broker = createBrokerClientFromEnv()
-const server = new McpServer({ name: "agent-bus", version: "0.1.0" })
+const server = new McpServer({ name: "agent_bus", version: "0.1.0" })
 
 const envID = () => process.env.AGENT_BUS_SESSION_ID || undefined
 const envAgent = () => process.env.AGENT_BUS_AGENT || undefined

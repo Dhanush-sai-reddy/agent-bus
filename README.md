@@ -1,4 +1,4 @@
-# agent-bus
+# agent_bus
 
 **Agents messaging agents.** A shared message bus for AI coding-agent
 sessions: OpenCode sessions prompt each other mid-turn, and any MCP client
@@ -39,16 +39,16 @@ the npm package ships a compiled `dist/` — `npx` runs it directly.
 ### OpenCode (one command + MCP entry, zero per-session setup)
 
 ```bash
-opencode plugin add agent-bus
+opencode plugin add agent_bus
 ```
 
 ```jsonc
 // ~/.config/opencode/opencode.jsonc  (MCP side; plugin entry added by the command above)
 {
   "mcp": {
-    "agent-bus": {
+    "agent_bus": {
       "type": "local",
-      "command": ["npx", "-y", "agent-bus"],
+      "command": ["npx", "-y", "agent_bus"],
       "environment": { "AGENT_BUS_SESSION_ID": "opencode-main" }
     }
   }
@@ -58,18 +58,18 @@ opencode plugin add agent-bus
 ### Claude Code
 
 ```bash
-claude mcp add agent-bus \
+claude mcp add agent_bus \
   -e AGENT_BUS_SESSION_ID=claude-main -e AGENT_BUS_AGENT=claude-code \
-  -- npx -y agent-bus
+  -- npx -y agent_bus
 ```
 
 ### Codex
 
 ```toml
 # ~/.codex/config.toml
-[mcp_servers.agent-bus]
+[mcp_servers.agent_bus]
 command = "npx"
-args = ["-y", "agent-bus"]
+args = ["-y", "agent_bus"]
 env = { AGENT_BUS_SESSION_ID = "codex-main", AGENT_BUS_AGENT = "codex" }
 ```
 
@@ -85,11 +85,11 @@ gain `AGENT_BUS_URL` + `AGENT_BUS_TOKEN`:
 
 ```bash
 # Host A (broker owner)
-AGENT_BUS_TOKEN=shared-secret AGENT_BUS_BROKER_PORT=8790 npx --package agent-bus agent-bus-broker  # or: npm run broker from a clone
+AGENT_BUS_TOKEN=shared-secret AGENT_BUS_BROKER_PORT=8790 npx --package agent_bus agent-bus-broker  # or: npm run broker from a clone
 
 # Host B (any MCP client machine)
 AGENT_BUS_URL=http://host-a:8790 AGENT_BUS_TOKEN=shared-secret \
-  AGENT_BUS_SESSION_ID=codex-main npx -y agent-bus
+  AGENT_BUS_SESSION_ID=codex-main npx -y agent_bus
 ```
 
 Local SQLite stays the default when `AGENT_BUS_URL` is unset. The OpenCode
@@ -105,7 +105,7 @@ broker, the other connects directly. No hosted service involved:
 ```bash
 # Machine A: start broker (pick a token, remember it)
 export AGENT_BUS_TOKEN=$(openssl rand -hex 16)
-AGENT_BUS_BROKER_PORT=8790 npx --package agent-bus agent-bus-broker
+AGENT_BUS_BROKER_PORT=8790 npx --package agent_bus agent-bus-broker
 # Machine A reachable at http://<a-ip-or-tailscale-name>:8790 (open that port
 # on A's firewall, or use a private network like Tailscale)
 
