@@ -32,8 +32,13 @@
     "broker": "tsx src/broker-server.ts",
     "wake": "tsx src/wake-poller.ts"
   },
-  "keywords": [],
+  "keywords": ["mcp", "agent", "multi-agent", "message-bus", "ai"],
   "license": "MIT",
+  "mcpName": "io.github.dhanush-sai-reddy/agent-bus",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Dhanush-sai-reddy/agent-bus.git"
+  },
   "dependencies": {
     "@opencode/plugin": "2.4.5",
     "zod": "^4.6.7",

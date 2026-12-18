@@ -4,6 +4,10 @@
   "title": "agent-bus",
   "description": "Shared message bus for AI coding agents: OpenCode sessions prompt each other in-context, and any MCP client (Codex, Claude Code, Hermes, Gemini) joins the same bus over stdio MCP. Task handoff with allowlist trust, receipts, and cross-machine broker mode.",
   "version": "0.1.0",
+  "repository": {
+    "url": "https://github.com/Dhanush-sai-reddy/agent-bus",
+    "source": "github"
+  },
   "packages": [
     {
       "registryType": "npm",
