@@ -113,6 +113,81 @@ server.registerTool("bus_inbox", {
   return text(pending.map((m) => `${m.id} [${m.kind}] from ${m.from.sessionID}: ${m.body}`).join("\n"))
 })
 
+server.registerTool("bus_wait", {
+  description: "Long-poll for the next pending message for your session (peek only - does not claim; use bus_inbox to claim). Returns early when a message lands, or a timeout result. Bounded server-side wait (default 30s, max 120s) so no client timeout is hit.",
+  inputSchema: {
+    sessionID: opt.describe("Your session id. Optional if AGENT_BUS_SESSION_ID env is set."),
+    timeoutMs: z.number().int().min(0).max(120000).optional(),
+  },
+}, async (a) => {
+  const id = identity(a)
+  if (!id) return fail("error: sessionID required (pass it or set AGENT_BUS_SESSION_ID)")
+  const timeoutMs = Math.min(a.timeoutMs ?? 30000, 120000)
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const pending = await broker.pendingDeliveries(id.sessionID)
+    if (pending.length) {
+      const m = pending[0]
+      return text(`message ${m.id} [${m.kind}] from ${m.from.sessionID}: ${m.body}`)
+    }
+    if (Date.now() >= deadline) return text(`timeout: no new messages for ${id.sessionID} after ${timeoutMs}ms`)
+    await new Promise((r) => setTimeout(r, Math.min(250, Math.max(10, deadline - Date.now()))))
+  }
+})
+
+server.registerTool("bus_claim", {
+  description: "Atomically claim a task (created by a bus_send with kind=task). Exactly one owner wins; losers get an error naming the current owner. Claim alone is the minimum - coordinator arbitration handles stale/deadlock.",
+  inputSchema: { taskID: s, sessionID: opt.describe("Owner session id (you). Optional if AGENT_BUS_SESSION_ID env is set.") },
+}, async (a) => {
+  const id = identity(a)
+  if (!id) return fail("error: sessionID required (pass it or set AGENT_BUS_SESSION_ID)")
+  const r = await broker.claimTask(a.taskID, id.sessionID)
+  return r.ok ? text(`claimed ${a.taskID} (owner ${id.sessionID}, lease 900s)`) : fail(`error: ${r.error}`)
+})
+
+server.registerTool("bus_complete", {
+  description: "Complete a claimed task you own, with a bounded result.",
+  inputSchema: { taskID: s, result: s, sessionID: opt.describe("Owner session id (you). Optional if AGENT_BUS_SESSION_ID env is set.") },
+}, async (a) => {
+  const id = identity(a)
+  if (!id) return fail("error: sessionID required (pass it or set AGENT_BUS_SESSION_ID)")
+  const r = await broker.completeTask(a.taskID, id.sessionID, a.result)
+  return r.ok ? text(`completed ${a.taskID}`) : fail(`error: ${r.error}`)
+})
+
+server.registerTool("bus_fail", {
+  description: "Fail a claimed task you own (no result recorded).",
+  inputSchema: { taskID: s, sessionID: opt.describe("Owner session id (you). Optional if AGENT_BUS_SESSION_ID env is set.") },
+}, async (a) => {
+  const id = identity(a)
+  if (!id) return fail("error: sessionID required (pass it or set AGENT_BUS_SESSION_ID)")
+  const r = await broker.failTask(a.taskID, id.sessionID)
+  return r.ok ? text(`failed ${a.taskID}`) : fail(`error: ${r.error}`)
+})
+
+server.registerTool("bus_steal", {
+  description: "Coordinator-only: transfer a task to another owner (deadlock/stale recovery). Caller identity must be the configured coordinator.",
+  inputSchema: { taskID: s, to: s, sessionID: opt.describe("Coordinator session id (you). Optional if AGENT_BUS_SESSION_ID env is set.") },
+}, async (a) => {
+  const id = identity(a)
+  if (!id) return fail("error: sessionID required (pass it or set AGENT_BUS_SESSION_ID)")
+  const r = await broker.stealTask(a.taskID, id.sessionID, a.to)
+  return r.ok ? text(`stole ${a.taskID} -> ${a.to} (coordinator ${id.sessionID})`) : fail(`error: ${r.error}`)
+})
+
+server.registerTool("bus_tasks", {
+  description: "List tasks with owner/state/lease (filter by state). Coordinator and owners use this to see collisions before work starts.",
+  inputSchema: { state: opt.describe("Filter by state: unclaimed|accepted|completed|failed"), ownerID: opt },
+}, async (a) => {
+  const tasks = await broker.listTasks({ state: a.state ?? undefined, ownerID: a.ownerID ?? undefined })
+  if (!tasks.length) return text("no tasks")
+  const now = Date.now()
+  return text(tasks.map((t) => {
+    const lease = t.leaseExpiresAt ? (t.leaseExpiresAt > now ? ` lease ${Math.round((t.leaseExpiresAt - now) / 60000)}m` : " lease-expired") : ""
+    return `task=${t.taskID} state=${t.state} owner=${t.ownerID ?? "-"} channel=${t.channel}${lease} updated=${new Date(t.updatedAt).toISOString()} goal=${JSON.stringify(t.goal)}`
+  }).join("\n"))
+})
+
 for (const [name, mode] of [["bus_subscribe", true], ["bus_unsubscribe", false]] as const) {
   server.registerTool(name, {
     description: `${mode ? "Subscribe" : "Unsubscribe"} a session to a channel.`,

@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite"
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { mkdirSync } from "node:fs"
@@ -70,6 +71,25 @@ CREATE TABLE IF NOT EXISTS trust_policy (
 CREATE TABLE IF NOT EXISTS steering_policy (
   recipient_id TEXT PRIMARY KEY,
   mode TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tasks (
+  task_id TEXT PRIMARY KEY,
+  channel TEXT NOT NULL,
+  goal TEXT NOT NULL,
+  owner_id TEXT,
+  state TEXT NOT NULL,
+  result TEXT,
+  lease_expires_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS config (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS peer_tokens (
+  peer_id TEXT PRIMARY KEY,
+  token_hash TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS rejections (
   recipient_id TEXT NOT NULL,
@@ -169,6 +189,97 @@ export class Broker {
         source,
         JSON.stringify(message),
       )
+    // Slice 2: task-kind messages auto-create an unclaimed ownership row.
+    if (message.kind === "task") {
+      this.db.prepare(
+        `INSERT OR IGNORE INTO tasks (task_id, channel, goal, owner_id, state, result, lease_expires_at, created_at, updated_at)
+         VALUES (?, ?, ?, NULL, 'unclaimed', NULL, NULL, ?, ?)`,
+      ).run(message.id, message.channel, message.body.slice(0, 500), message.ts, message.ts)
+    }
+  }
+
+  // ---- Slice 2: task ownership (atomic claim, owner-only completion,
+  // coordinator-approved steal; claim alone is the minimum, coordinator
+  // arbitration handles stale/deadlock - see spec). ----
+
+  claimTask(taskID: string, ownerID: string): { ok: boolean; error?: string; owner?: string; state?: string } {
+    const now = Date.now()
+    const row = this.db.prepare("SELECT owner_id, state FROM tasks WHERE task_id = ?").get(taskID) as unknown as { owner_id: string | null; state: string } | undefined
+    if (!row) return { ok: false, error: `unknown task ${taskID}` }
+    if (row.state === "completed" || row.state === "failed") return { ok: false, error: `task ${taskID} is ${row.state}`, owner: row.owner_id ?? undefined, state: row.state }
+    const res = this.db.prepare(
+      `UPDATE tasks SET owner_id = ?, state = 'accepted', lease_expires_at = ?, updated_at = ?
+       WHERE task_id = ? AND (owner_id IS NULL OR owner_id = ?)`,
+    ).run(ownerID, now + 900_000, now, taskID, ownerID)
+    if (!res.changes) return { ok: false, error: `task ${taskID} already owned by ${row.owner_id} (state ${row.state})`, owner: row.owner_id ?? undefined, state: row.state }
+    return { ok: true, owner: ownerID, state: "accepted" }
+  }
+
+  completeTask(taskID: string, ownerID: string, result: string): { ok: boolean; error?: string } {
+    const res = this.db.prepare(
+      "UPDATE tasks SET state = 'completed', result = ?, updated_at = ? WHERE task_id = ? AND owner_id = ? AND state = 'accepted'",
+    ).run(result, Date.now(), taskID, ownerID)
+    return res.changes ? { ok: true } : { ok: false, error: `task ${taskID} not completable by ${ownerID} (not owner or not accepted)` }
+  }
+
+  failTask(taskID: string, ownerID: string): { ok: boolean; error?: string } {
+    const res = this.db.prepare(
+      "UPDATE tasks SET state = 'failed', updated_at = ? WHERE task_id = ? AND owner_id = ? AND state = 'accepted'",
+    ).run(Date.now(), taskID, ownerID)
+    return res.changes ? { ok: true } : { ok: false, error: `task ${taskID} not failable by ${ownerID} (not owner or not accepted)` }
+  }
+
+  getCoordinator(): string | null {
+    const row = this.db.prepare("SELECT value FROM config WHERE key = 'coordinator'").get() as unknown as { value: string } | undefined
+    return row?.value ?? null
+  }
+
+  setCoordinator(sessionID: string): void {
+    this.db.prepare("INSERT INTO config (key, value) VALUES ('coordinator', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(sessionID)
+  }
+
+  /** Coordinator-approved transfer. No silent takeover; stale expiry is coordinator-invoked only. */
+  stealTask(taskID: string, coordinatorID: string, newOwnerID: string): { ok: boolean; error?: string } {
+    const coord = this.getCoordinator()
+    if (coord !== coordinatorID) return { ok: false, error: `only coordinator ${coord ?? "(unset)"} may steal tasks` }
+    const res = this.db.prepare(
+      "UPDATE tasks SET owner_id = ?, state = 'accepted', lease_expires_at = ?, updated_at = ? WHERE task_id = ? AND state NOT IN ('completed', 'failed')",
+    ).run(newOwnerID, Date.now() + 900_000, Date.now(), taskID)
+    return res.changes ? { ok: true } : { ok: false, error: `task ${taskID} not stealable (unknown or terminal)` }
+  }
+
+  /** Create a per-peer bearer token (plaintext returned once; SHA-256 hash stored). */
+  createPeerToken(peerID: string): string {
+    const token = `abp_${randomBytes(24).toString("hex")}`
+    const hash = createHash("sha256").update(token).digest("hex")
+    this.db.prepare("INSERT INTO peer_tokens (peer_id, token_hash) VALUES (?, ?) ON CONFLICT(peer_id) DO UPDATE SET token_hash = excluded.token_hash").run(peerID, hash)
+    return token
+  }
+
+  revokePeerToken(peerID: string): boolean {
+    const res = this.db.prepare("DELETE FROM peer_tokens WHERE peer_id = ?").run(peerID)
+    return res.changes > 0
+  }
+
+  /** Resolve a plaintext peer token to its peer id, or null. Constant-time hash compare. */
+  resolvePeerToken(token: string): string | null {
+    if (!token) return null
+    const hash = createHash("sha256").update(token).digest("hex")
+    const rows = this.db.prepare("SELECT peer_id, token_hash FROM peer_tokens").all() as unknown as { peer_id: string; token_hash: string }[]
+    for (const r of rows) {
+      const a = Buffer.from(hash, "hex"); const b = Buffer.from(r.token_hash, "hex")
+      if (a.length === b.length && timingSafeEqual(a, b)) return r.peer_id
+    }
+    return null
+  }
+
+  listTasks(filter: { state?: string; ownerID?: string } = {}): { taskID: string; channel: string; goal: string; ownerID: string | null; state: string; leaseExpiresAt: number | null; updatedAt: number }[] {
+    const rows = this.db
+      .prepare("SELECT task_id, channel, goal, owner_id, state, lease_expires_at, updated_at FROM tasks ORDER BY updated_at DESC")
+      .all() as unknown as { task_id: string; channel: string; goal: string; owner_id: string | null; state: string; lease_expires_at: number | null; updated_at: number }[]
+    return rows
+      .filter((r) => (!filter.state || r.state === filter.state) && (!filter.ownerID || r.owner_id === filter.ownerID))
+      .map((r) => ({ taskID: r.task_id, channel: r.channel, goal: r.goal, ownerID: r.owner_id, state: r.state, leaseExpiresAt: r.lease_expires_at, updatedAt: r.updated_at }))
   }
 
   history(channel: string, limit: number = 200): BusMessage[] {

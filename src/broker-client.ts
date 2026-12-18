@@ -5,6 +5,11 @@
 import { Broker, resolveBrokerPath, type BrokerSession, type MessageSource } from "./broker.js"
 import type { BusMessage } from "./types.js"
 
+export interface TaskInfo {
+  taskID: string; channel: string; goal: string; ownerID: string | null;
+  state: string; leaseExpiresAt: number | null; updatedAt: number
+}
+
 export interface BrokerClient {
   upsertSession(input: Omit<BrokerSession, "seenAt">): Promise<void>
   listActiveSessions(): Promise<BrokerSession[]>
@@ -18,6 +23,15 @@ export interface BrokerClient {
   getSteeringPolicy(recipientID: string): Promise<"nobody" | "allowlist" | "all">
   setSteeringPolicy(recipientID: string, mode: "nobody" | "allowlist" | "all"): Promise<void>
   resolveDeliveryMode(recipientID: string, senderID: string, requested: "steer" | "queue"): Promise<"steer" | "queue">
+  claimTask(taskID: string, ownerID: string): Promise<{ ok: boolean; error?: string; owner?: string; state?: string }>
+  completeTask(taskID: string, ownerID: string, result: string): Promise<{ ok: boolean; error?: string }>
+  failTask(taskID: string, ownerID: string): Promise<{ ok: boolean; error?: string }>
+  stealTask(taskID: string, coordinatorID: string, newOwnerID: string): Promise<{ ok: boolean; error?: string }>
+  listTasks(filter?: { state?: string; ownerID?: string }): Promise<TaskInfo[]>
+  getCoordinator(): Promise<string | null>
+  setCoordinator(sessionID: string): Promise<void>
+  createPeerToken(peerID: string): Promise<string>
+  revokePeerToken(peerID: string): Promise<boolean>
   subscribers(channel: string): Promise<string[]>
   history(channel: string, limit?: number): Promise<BusMessage[]>
   recordRejection(recipientID: string, senderID: string, messageID?: string): Promise<void>
@@ -43,6 +57,15 @@ export class LocalBrokerClient implements BrokerClient {
   async getSteeringPolicy(recipientID: string) { return this.broker.getSteeringPolicy(recipientID) }
   async setSteeringPolicy(recipientID: string, mode: "nobody" | "allowlist" | "all") { this.broker.setSteeringPolicy(recipientID, mode) }
   async resolveDeliveryMode(recipientID: string, senderID: string, requested: "steer" | "queue") { return this.broker.resolveDeliveryMode(recipientID, senderID, requested) }
+  async claimTask(taskID: string, ownerID: string) { return this.broker.claimTask(taskID, ownerID) }
+  async completeTask(taskID: string, ownerID: string, result: string) { return this.broker.completeTask(taskID, ownerID, result) }
+  async failTask(taskID: string, ownerID: string) { return this.broker.failTask(taskID, ownerID) }
+  async stealTask(taskID: string, coordinatorID: string, newOwnerID: string) { return this.broker.stealTask(taskID, coordinatorID, newOwnerID) }
+  async listTasks(filter?: { state?: string; ownerID?: string }): Promise<TaskInfo[]> { return this.broker.listTasks(filter) }
+  async getCoordinator() { return this.broker.getCoordinator() }
+  async setCoordinator(sessionID: string) { this.broker.setCoordinator(sessionID) }
+  async createPeerToken(peerID: string) { return this.broker.createPeerToken(peerID) }
+  async revokePeerToken(peerID: string) { return this.broker.revokePeerToken(peerID) }
   async subscribers(channel: string) { return this.broker.subscribers(channel) }
   async history(channel: string, limit?: number) { return this.broker.history(channel, limit) }
   async recordRejection(recipientID: string, senderID: string, messageID?: string) { this.broker.recordRejection(recipientID, senderID, messageID) }
@@ -58,12 +81,22 @@ export class RemoteBrokerClient implements BrokerClient {
   constructor(
     private readonly baseUrl: string,
     private readonly token: string,
+    private readonly peerToken?: string,
   ) {}
 
   private async rpc<T>(method: string, args: unknown[]): Promise<T> {
+    // Peer token (when configured) is used for ALL calls from this client -
+    // scoped per-peer access. Admin operations (create/revoke peer tokens,
+    // allowlist/steering/coordinator writes) require a separate shared-token
+    // client instance; the server enforces this (403), the client must not
+    // silently upgrade itself by swapping headers.
+    const usePeer = !!this.peerToken
     const res = await fetch(`${this.baseUrl.replace(/\/$/, "")}/rpc`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-agent-bus-token": this.token },
+      headers: {
+        "content-type": "application/json",
+        ...(usePeer ? { "x-agent-bus-peer-token": this.peerToken! } : { "x-agent-bus-token": this.token }),
+      },
       body: JSON.stringify({ method, args }),
     })
     if (!res.ok) throw new Error(`broker rpc ${method} failed: HTTP ${res.status} ${await res.text()}`)
@@ -84,6 +117,15 @@ export class RemoteBrokerClient implements BrokerClient {
   getSteeringPolicy(recipientID: string) { return this.rpc<"nobody" | "allowlist" | "all">("getSteeringPolicy", [recipientID]) }
   setSteeringPolicy(recipientID: string, mode: "nobody" | "allowlist" | "all") { return this.rpc<void>("setSteeringPolicy", [recipientID, mode]) }
   resolveDeliveryMode(recipientID: string, senderID: string, requested: "steer" | "queue") { return this.rpc<"steer" | "queue">("resolveDeliveryMode", [recipientID, senderID, requested]) }
+  claimTask(taskID: string, ownerID: string) { return this.rpc<{ ok: boolean; error?: string; owner?: string; state?: string }>("claimTask", [taskID, ownerID]) }
+  completeTask(taskID: string, ownerID: string, result: string) { return this.rpc<{ ok: boolean; error?: string }>("completeTask", [taskID, ownerID, result]) }
+  failTask(taskID: string, ownerID: string) { return this.rpc<{ ok: boolean; error?: string }>("failTask", [taskID, ownerID]) }
+  stealTask(taskID: string, coordinatorID: string, newOwnerID: string) { return this.rpc<{ ok: boolean; error?: string }>("stealTask", [taskID, coordinatorID, newOwnerID]) }
+  listTasks(filter?: { state?: string; ownerID?: string }) { return this.rpc<TaskInfo[]>("listTasks", filter ? [filter] : []) }
+  getCoordinator() { return this.rpc<string | null>("getCoordinator", []) }
+  setCoordinator(sessionID: string) { return this.rpc<void>("setCoordinator", [sessionID]) }
+  createPeerToken(peerID: string) { return this.rpc<string>("createPeerToken", [peerID]) }
+  revokePeerToken(peerID: string) { return this.rpc<boolean>("revokePeerToken", [peerID]) }
   subscribers(channel: string) { return this.rpc<string[]>("subscribers", [channel]) }
   history(channel: string, limit?: number) { return this.rpc<BusMessage[]>("history", limit === undefined ? [channel] : [channel, limit]) }
   recordRejection(recipientID: string, senderID: string, messageID?: string) { return this.rpc<void>("recordRejection", [recipientID, senderID, messageID]) }
@@ -100,8 +142,9 @@ export function createBrokerClientFromEnv(): BrokerClient {
   const url = process.env.AGENT_BUS_URL
   if (url) {
     const token = process.env.AGENT_BUS_TOKEN
-    if (!token) throw new Error("AGENT_BUS_TOKEN is required when AGENT_BUS_URL is set (cross-machine mode)")
-    return new RemoteBrokerClient(url, token)
+    const peerToken = process.env.AGENT_BUS_PEER_TOKEN || undefined
+    if (!token && !peerToken) throw new Error("AGENT_BUS_TOKEN (or AGENT_BUS_PEER_TOKEN) is required when AGENT_BUS_URL is set (cross-machine mode)")
+    return new RemoteBrokerClient(url, token ?? "", peerToken)
   }
   return new LocalBrokerClient(new Broker(resolveBrokerPath()))
 }

@@ -97,6 +97,34 @@ plugin bridge currently runs against the local broker on the broker host
 (reads the same DB the server owns), so remote MCP → OpenCode push works
 end-to-end; plugin-as-remote-client is future work.
 
+#### Direct pair (two machines, no cloud, no account)
+
+The cross-machine mode above *is* the pairing mode — one machine runs the
+broker, the other connects directly. No hosted service involved:
+
+```bash
+# Machine A: start broker (pick a token, remember it)
+export AGENT_BUS_TOKEN=$(openssl rand -hex 16)
+AGENT_BUS_BROKER_PORT=8790 npx --package opencode-agent-bus agent-bus-broker
+# Machine A reachable at http://<a-ip-or-tailscale-name>:8790 (open that port
+# on A's firewall, or use a private network like Tailscale)
+
+# Machine B: point any agent at A
+export AGENT_BUS_URL=http://<a-ip-or-tailscale-name>:8790
+export AGENT_BUS_TOKEN=<same-token-as-A>
+# then run your agent as usual (OpenCode/Codex/Claude/... MCP config as above)
+```
+
+Verify pairing from B: ask the agent to call `bus_peers` (A's agents list)
+and `bus_send` a test note to an agent on A. Tokens travel only over your
+chosen network — use HTTPS via a reverse proxy (or a private overlay
+network) for anything beyond LAN/Tailscale. The pair token grants full bus
+access: any holder can send as any peer id, subject only to recipients'
+allowlists; per-peer revocable tokens are future work; pair only on
+networks you trust. True serverless mesh sync is
+not offered: pairing always has exactly one broker host, which is also
+what makes receipts/allowlist enforcement well-defined.
+
 ### Web dashboard
 
 ```bash
@@ -126,9 +154,13 @@ plugin delivery).
 - **Sender trust is allowlist-based (v1).** Sender identity is self-declared;
   per-recipient allowlists gate delivery creation and external messages are
   bannered, but a listed id can still be spoofed by anyone holding the
-  token/DB — per-peer signing (HMAC) is roadmap v2. Broker-backed modes
-  only: the in-process transport has no broker, so it is allow-all by
-  design (plugin second-line check applies when a broker is present).
+  token/DB — per-peer signing (HMAC) is roadmap v2. Pair-mode exception
+  (security-reviewed): a single shared token is acceptable for a two-machine
+  LAN/Tailscale pair with allowlists enforced; hosted, multi-tenant, or
+  internet-exposed brokers require per-peer revocable tokens instead.
+  Broker-backed modes only: the in-process transport has no broker, so it is
+  allow-all by design (plugin second-line check applies when a broker is
+  present).
 - **Wake installer (Codex wave 1 scope).** One enrolled Codex thread per
   bus alias: Codex MCP identity is per-install (`AGENT_BUS_SESSION_ID` in
   codex config), while wake queueing targets one specific thread.

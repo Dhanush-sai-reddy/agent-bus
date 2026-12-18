@@ -24,7 +24,8 @@ describe("official SDK McpServer against agent-bus broker", () => {
 
     const tools = await client.listTools()
     expect(tools.tools.map((t) => t.name).sort()).toEqual([
-      "bus_inbox", "bus_peers", "bus_register", "bus_send", "bus_subscribe", "bus_unsubscribe",
+      "bus_claim", "bus_complete", "bus_fail", "bus_inbox", "bus_peers", "bus_register",
+      "bus_send", "bus_steal", "bus_subscribe", "bus_tasks", "bus_unsubscribe", "bus_wait",
     ])
 
     const textOf = (r: any) => (r.content as any[]).map((c) => c.text ?? "").join("\n")

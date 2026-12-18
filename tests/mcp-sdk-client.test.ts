@@ -28,6 +28,12 @@ describe("official MCP SDK client against agent-bus server", () => {
       "bus_peers",
       "bus_send",
       "bus_inbox",
+      "bus_wait",
+      "bus_claim",
+      "bus_complete",
+      "bus_fail",
+      "bus_steal",
+      "bus_tasks",
       "bus_subscribe",
       "bus_unsubscribe",
     ])
@@ -73,6 +79,32 @@ describe("official MCP SDK client against agent-bus server", () => {
       arguments: { sessionID: "ses_env", to: "ses_b", body: "matching check" },
     })
     expect(textOf(sentOk)).not.toContain("warning:")
+    await client.close()
+  }, 30_000)
+
+  it("bus_wait long-polls until a message lands (peek only); timeout is clean", async () => {
+    const dbPath = join(mkdtempSync(join(tmpdir(), "agent-bus-mcp-")), "broker.db")
+    const transport = new StdioClientTransport({
+      command: tsx, args: [serverEntry],
+      env: { ...process.env, AGENT_BUS_DB: dbPath, AGENT_BUS_SESSION_ID: "ses_waiter" },
+      stderr: "ignore",
+    })
+    const client = new Client({ name: "wait-check", version: "0.0.1" })
+    await client.connect(transport)
+    const textOf = (r: any) => (r.content as any[]).map((c) => c.text ?? "").join("\n")
+    // timeout path (no pending)
+    const t0 = Date.now()
+    const to = textOf(await client.callTool({ name: "bus_wait", arguments: { timeoutMs: 400 } }))
+    expect(to).toContain("timeout:")
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(350)
+    // send to self from another identity, then wait returns it without claiming
+    await client.callTool({ name: "bus_register", arguments: { sessionID: "ses_sender" } })
+    await client.callTool({ name: "bus_register", arguments: { sessionID: "ses_waiter" } })
+    await client.callTool({ name: "bus_send", arguments: { sessionID: "ses_sender", to: "ses_waiter", body: "wait hello" } })
+    const got = textOf(await client.callTool({ name: "bus_wait", arguments: { timeoutMs: 5000 } }))
+    expect(got).toContain("wait hello")
+    // peek-only: still pending for bus_inbox claim
+    expect(textOf(await client.callTool({ name: "bus_inbox", arguments: {} }))).toContain("wait hello")
     await client.close()
   }, 30_000)
 })

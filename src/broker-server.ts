@@ -13,7 +13,11 @@ const METHODS = [
   "getAllowlist", "setAllowlist", "rejectionCounts", "listSessions",
   "getSteeringPolicy", "setSteeringPolicy", "resolveDeliveryMode",
   "subscribers", "history", "recordRejection", "listSessionMessages",
+  "claimTask", "completeTask", "failTask", "stealTask", "listTasks",
+  "getCoordinator", "setCoordinator", "createPeerToken", "revokePeerToken",
 ] as const
+
+const ADMIN_METHODS = new Set(["createPeerToken", "revokePeerToken", "setAllowlist", "setSteeringPolicy", "setCoordinator"])
 
 export function createBrokerServer(broker: Broker, opts: { token: string }): Server {
   return createServer(async (req, res) => {
@@ -25,14 +29,23 @@ export function createBrokerServer(broker: Broker, opts: { token: string }): Ser
     if (req.method !== "POST" || url.pathname !== "/rpc") {
       res.writeHead(404).end("not found"); return
     }
-    if ((req.headers["x-agent-bus-token"] ?? "") !== opts.token) {
-      res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error: "unauthorized" }))
-      return
-    }
     let raw = ""
     for await (const chunk of req) raw += chunk
     try {
       const { method, args } = JSON.parse(raw) as { method: string; args: unknown[] }
+      // Auth: shared token = admin/full (pair mode). Per-peer token =
+      // scoped access (non-admin methods only). Neither = 401.
+      const sharedOk = (req.headers["x-agent-bus-token"] ?? "") === opts.token && opts.token !== ""
+      const peerHeader = req.headers["x-agent-bus-peer-token"]
+      const peerID = typeof peerHeader === "string" ? broker.resolvePeerToken(peerHeader) : null
+      if (!sharedOk && !peerID) {
+        res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error: "unauthorized" }))
+        return
+      }
+      if (!sharedOk && ADMIN_METHODS.has(method)) {
+        res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: "admin token required" }))
+        return
+      }
       if (!(METHODS as readonly string[]).includes(method)) throw new Error(`unknown method ${method}`)
       const fn = (broker as any)[method].bind(broker)
       const result = fn(...(args ?? []))
