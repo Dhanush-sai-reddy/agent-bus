@@ -39,18 +39,20 @@ server.registerTool("bus_register", {
 })
 
 server.registerTool("bus_peers", {
-  description: "List sessions/peers known to the bus, newest activity first.",
+  description: "List sessions/peers known to the bus, newest activity first. Liveness tiers: live (heartbeat <2m), idle (<15m), stale (15-60m), dead (>=60m, display-only — peers are never hidden).",
   inputSchema: {},
 }, async () => {
-  // All registered peers, newest first - idle peers are marked stale, never hidden.
+  // All registered peers, newest first. Liveness tiers (heartbeat-backed):
+  // live <2m, idle <15m, stale <60m, dead >=60m. Dead is display-only -
+  // sessions are never hidden or deleted (same rule as stale markers).
   const rows = await broker.listSessions()
   if (!rows.length) return text("no sessions")
   const now = Date.now()
   return text(rows.map((r) => {
     const ageMin = Math.max(0, Math.floor((now - r.seenAt) / 60000))
-    const stale = ageMin >= 15 ? ` stale(${ageMin}m)` : ""
+    const tier = ageMin < 2 ? " live" : ageMin < 15 ? " idle" : ageMin < 60 ? ` stale(${ageMin}m)` : ` stale(${ageMin}m) dead`
     return [r.sessionID, r.agent ? `agent=${r.agent}` : "", r.title ? `"${r.title}"` : "",
-     `seen=${new Date(r.seenAt).toISOString()}`, `age=${ageMin}m${stale}`].filter(Boolean).join(" ")
+     `seen=${new Date(r.seenAt).toISOString()}`, `age=${ageMin}m${tier}`].filter(Boolean).join(" ")
   }).join("\n"))
 })
 
@@ -217,6 +219,17 @@ for (const [name, mode] of [["bus_subscribe", true], ["bus_unsubscribe", false]]
 }
 
 await server.connect(new StdioServerTransport())
+// Liveness heartbeat: this process exists exactly while an MCP client holds
+// the stdio connection open, so a periodic self-upsert is a true "session
+// alive" probe — no broker polling, no extra daemon. The heartbeat stops
+// automatically when the client disconnects and the process goes away.
+const hbID = envID()
+if (hbID) {
+  const hb = setInterval(() => {
+    void broker.upsertSession({ sessionID: hbID, agent: envAgent() }).catch(() => { /* next tick retries */ })
+  }, 60_000)
+  hb.unref?.()
+}
 const shutdown = async () => { await broker.close(); process.exit(0) }
 process.on("SIGINT", shutdown)
 process.on("SIGTERM", shutdown)
