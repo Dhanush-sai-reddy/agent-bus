@@ -80,6 +80,18 @@ server.registerTool("bus_send", {
     recipients = await broker.resolve({ channel })
   }
   recipients = recipients.filter((r) => r !== id.sessionID)
+  // Dead-session guard: warn (never block) when recipients haven't been seen
+  // recently. A plain "queued" success hides that the message will sit unread
+  // in a dead session's inbox forever. Threshold matches bus_peers staleness.
+  const staleRecipients: string[] = []
+  if (recipients.length) {
+    const now = Date.now()
+    const seen = new Map((await broker.listSessions()).map((s) => [s.sessionID, s.seenAt]))
+    for (const r of recipients) {
+      const at = seen.get(r)
+      if (at === undefined || now - at >= 15 * 60_000) staleRecipients.push(r)
+    }
+  }
   const message: BusMessage = {
     id: crypto.randomUUID(), ts: Date.now(), channel,
     from: { sessionID: id.sessionID, agent: envAgent() },
@@ -98,7 +110,10 @@ server.registerTool("bus_send", {
   const envMismatch = a.sessionID && envID() && a.sessionID !== envID()
     ? " (warning: sessionID arg != AGENT_BUS_SESSION_ID env — sender identity is self-declared)"
     : ""
-  return text(`queued ${message.id} on ${channel} for ${where}; recipients claim it with bus_inbox${rejNote}${envMismatch}`)
+  const staleNote = staleRecipients.length
+    ? `; WARNING: ${staleRecipients.join(", ")} not seen for >=15m — may be dead; message will sit unread in their inbox until they return or the session is reaped`
+    : ""
+  return text(`queued ${message.id} on ${channel} for ${where}; recipients claim it with bus_inbox${rejNote}${staleNote}${envMismatch}`)
 })
 
 server.registerTool("bus_inbox", {
