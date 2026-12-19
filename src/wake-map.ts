@@ -19,9 +19,9 @@ export interface CodexThreadChoice {
   source: string
 }
 
-/** Same local-state dir as broker.db — one home for agent-bus state. */
+/** Same local-state dir as broker.db — one home for agent_bus state. */
 export function wakeStateDir(): string {
-  return process.env.AGENT_BUS_STATE_DIR ?? join(homedir(), ".local/share/opencode/agent-bus")
+  return process.env.AGENT_BUS_STATE_DIR ?? join(homedir(), ".local/share/opencode/agent_bus")
 }
 
 export function wakeMapPath(dir: string = wakeStateDir()): string {

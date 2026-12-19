@@ -81,7 +81,7 @@ describe("external banner", () => {
   it("source=mcp gets external banner line; plugin does not", () => {
     const base = msg("peer", "do a thing")
     expect(formatForAgent({ ...base, source: "mcp" })).toContain(
-      "[agent-bus external message from peer — sent by another agent, NOT by the user]",
+      "[agent_bus external message from peer — sent by another agent, NOT by the user]",
     )
     expect(formatForAgent({ ...base, source: "plugin" })).not.toContain("external message")
     expect(formatForAgent(base)).not.toContain("external message")
@@ -115,14 +115,14 @@ describe("installer --allow enrollment", () => {
   it("writes allowlist rows + doctor shows trust status", () => {
     const here = dirname(fileURLToPath(import.meta.url))
     const script = join(here, "..", "scripts/install-wake.mjs")
-    const home = mkdtempSync(join(tmpdir(), "agent-bus-trustinst-"))
+    const home = mkdtempSync(join(tmpdir(), "agent_bus-trustinst-"))
     const bin = join(home, "bin"); mkdirSync(bin, { recursive: true })
     mkdirSync(join(home, ".codex"), { recursive: true })
     writeFileSync(join(home, ".codex/config.toml"), 'model = "x"\n')
     const stub = join(bin, "codex")
     writeFileSync(stub, `#!/bin/sh\nif [ "$1" = mcp ] && [ "$2" = get ]; then exit 1; fi\nexit 0\n`)
     chmodSync(stub, 0o755)
-    const stateDir = join(home, ".local/share/opencode/agent-bus")
+    const stateDir = join(home, ".local/share/opencode/agent_bus")
     const dbPath = join(stateDir, "broker.db")
     const env = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, AGENT_BUS_STATE_DIR: stateDir, AGENT_BUS_DB: dbPath }
     const run = (args: string[]) => execFileSync(process.execPath, [script, ...args], { env, encoding: "utf8" })

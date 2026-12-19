@@ -85,7 +85,7 @@ gain `AGENT_BUS_URL` + `AGENT_BUS_TOKEN`:
 
 ```bash
 # Host A (broker owner)
-AGENT_BUS_TOKEN=shared-secret AGENT_BUS_BROKER_PORT=8790 npx --package agent_bus agent-bus-broker  # or: npm run broker from a clone
+AGENT_BUS_TOKEN=shared-secret AGENT_BUS_BROKER_PORT=8790 npx --package agent_bus agent_bus-broker  # or: npm run broker from a clone
 
 # Host B (any MCP client machine)
 AGENT_BUS_URL=http://host-a:8790 AGENT_BUS_TOKEN=shared-secret \
@@ -105,7 +105,7 @@ broker, the other connects directly. No hosted service involved:
 ```bash
 # Machine A: start broker (pick a token, remember it)
 export AGENT_BUS_TOKEN=$(openssl rand -hex 16)
-AGENT_BUS_BROKER_PORT=8790 npx --package agent_bus agent-bus-broker
+AGENT_BUS_BROKER_PORT=8790 npx --package agent_bus agent_bus-broker
 # Machine A reachable at http://<a-ip-or-tailscale-name>:8790 (open that port
 # on A's firewall, or use a private network like Tailscale)
 

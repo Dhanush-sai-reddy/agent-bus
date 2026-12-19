@@ -25,14 +25,14 @@ describe("wake poller peek->queue->mark", () => {
   it("queues then marks delivered; wake.log records success", async () => {
     const broker = new Broker(":memory:")
     const m = seed(broker, "wake me")
-    const dir = mkdtempSync(join(tmpdir(), "agent-bus-wake-"))
+    const dir = mkdtempSync(join(tmpdir(), "agent_bus-wake-"))
     const logPath = join(dir, "wake.log")
     const client = new LocalBrokerClient(broker)
     const seen: string[] = []
     const r = await runWakeOnce(client, "codex-main", "thread-1", async (_t, text) => { seen.push(text) }, logPath)
     expect(r).toMatchObject({ queued: 1, failed: 0 })
     expect(seen[0]).toContain("wake me")
-    expect(seen[0]).toContain("[agent-bus")
+    expect(seen[0]).toContain("[agent_bus")
     expect(broker.pendingDeliveries("codex-main")).toEqual([])
     expect(readFileSync(logPath, "utf8")).toContain(m.id)
     broker.close()
@@ -41,7 +41,7 @@ describe("wake poller peek->queue->mark", () => {
   it("queue failure stays pending (never silent drop) and is logged", async () => {
     const broker = new Broker(":memory:")
     seed(broker, "fragile")
-    const dir = mkdtempSync(join(tmpdir(), "agent-bus-wake-"))
+    const dir = mkdtempSync(join(tmpdir(), "agent_bus-wake-"))
     const logPath = join(dir, "wake.log")
     const client = new LocalBrokerClient(broker)
     const r = await runWakeOnce(client, "codex-main", "thread-1", async () => { throw new Error("codex queue boom") }, logPath)
@@ -54,7 +54,7 @@ describe("wake poller peek->queue->mark", () => {
   it("crash-window dedupe: already-logged message is marked without re-queueing", async () => {
     const broker = new Broker(":memory:")
     const m = seed(broker, "dup check")
-    const dir = mkdtempSync(join(tmpdir(), "agent-bus-wake-"))
+    const dir = mkdtempSync(join(tmpdir(), "agent_bus-wake-"))
     const logPath = join(dir, "wake.log")
     appendFileSync(logPath, JSON.stringify({ ts: 1, alias: "codex-main", thread: "thread-1", id: m.id, result: "queued" }) + "\n")
     const client = new LocalBrokerClient(broker)
@@ -69,7 +69,7 @@ describe("wake poller peek->queue->mark", () => {
 
 describe("enrollment picker (first-line-only)", () => {
   it("parses session_meta first lines, ignores message content", () => {
-    const root = mkdtempSync(join(tmpdir(), "agent-bus-codexsessions-"))
+    const root = mkdtempSync(join(tmpdir(), "agent_bus-codexsessions-"))
     const day = join(root, "2026/12/11")
     mkdirSync(day, { recursive: true })
     const meta = {
@@ -88,7 +88,7 @@ describe("enrollment picker (first-line-only)", () => {
 
 describe("wake-map storage", () => {
   it("round-trips save/load idempotently", () => {
-    const dir = mkdtempSync(join(tmpdir(), "agent-bus-wakemap-"))
+    const dir = mkdtempSync(join(tmpdir(), "agent_bus-wakemap-"))
     saveWakeMap({ "codex-main": { thread: "t1", mappedAt: 42 } }, dir)
     expect(loadWakeMap(dir)).toEqual({ "codex-main": { thread: "t1", mappedAt: 42 } })
     expect(existsSync(wakeMapPath(dir))).toBe(true)

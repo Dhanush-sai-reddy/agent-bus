@@ -17,7 +17,7 @@ const execFileP = promisify(execFile)
 
 export function formatWakeMessage(m: BusMessage): string {
   // A wake message is external to the target thread by definition: always banner.
-  return `[agent-bus external message from ${m.from.sessionID} — sent by another agent, NOT by the user]\n[agent-bus ${m.id} from=${m.from.sessionID} kind=${m.kind}] ${m.body}`
+  return `[agent_bus external message from ${m.from.sessionID} — sent by another agent, NOT by the user]\n[agent_bus ${m.id} from=${m.from.sessionID} kind=${m.kind}] ${m.body}`
 }
 
 export interface WakeLogEntry {
@@ -110,7 +110,7 @@ async function main() {
   const map = loadWakeMap(dir)
   const mapping = map[alias]
   if (!mapping) {
-    console.error(`no wake-map entry for alias "${alias}" - run installer enrollment first (agent-bus install --codex)`)
+    console.error(`no wake-map entry for alias "${alias}" - run installer enrollment first (agent_bus install --codex)`)
     process.exit(2)
   }
   const logPath = join(dir, "wake.log")

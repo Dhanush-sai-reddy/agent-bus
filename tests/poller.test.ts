@@ -62,7 +62,7 @@ describe("broker poller (bus prompt for external messages)", () => {
     expect(s.prompts).toEqual([
       {
         sessionID: "ses_b",
-        text: "[agent-bus external message from ses_ext — sent by another agent, NOT by the user]\n[agent-bus m1 from=ses_ext kind=task] do the thing",
+        text: "[agent_bus external message from ses_ext — sent by another agent, NOT by the user]\n[agent_bus m1 from=ses_ext kind=task] do the thing",
         delivery: "queue",
       },
     ])
@@ -74,7 +74,7 @@ describe("broker poller (bus prompt for external messages)", () => {
 
   it("never prompts receipts", async () => {
     const s = setup()
-    s.broker.insertMessage(msg("r1", { kind: "receipt", from: { sessionID: "agent-bus" } }), "mcp")
+    s.broker.insertMessage(msg("r1", { kind: "receipt", from: { sessionID: "agent_bus" } }), "mcp")
     s.broker.createDeliveries("r1", "ses_a", ["ses_b"])
     await pollBrokerDeliveries(deps(s, ["ses_b"]))
     expect(s.prompts).toEqual([])

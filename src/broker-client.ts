@@ -95,7 +95,7 @@ export class RemoteBrokerClient implements BrokerClient {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        ...(usePeer ? { "x-agent-bus-peer-token": this.peerToken! } : { "x-agent-bus-token": this.token }),
+        ...(usePeer ? { "x-agent_bus-peer-token": this.peerToken! } : { "x-agent_bus-token": this.token }),
       },
       body: JSON.stringify({ method, args }),
     })

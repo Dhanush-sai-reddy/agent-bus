@@ -109,7 +109,7 @@ describe("wake poller resume gating", () => {
     broker.insertMessage(m, "plugin")
     broker.createDeliveries(m.id, "ses_a", ["codex-main"])
     const client = new LocalBrokerClient(broker)
-    const dir = mkdtempSync(join(tmpdir(), "agent-bus-steer-"))
+    const dir = mkdtempSync(join(tmpdir(), "agent_bus-steer-"))
     const logPath = join(dir, "wake.log")
     const resumes: boolean[] = []
     const queueFn = async (_t: string, _text: string, resume: boolean) => { resumes.push(resume) }

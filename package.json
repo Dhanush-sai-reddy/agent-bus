@@ -15,9 +15,9 @@
   ],
   "bin": {
     "agent_bus": "./dist/mcp-server.js",
-    "agent-bus-mcp": "./dist/mcp-server.js",
-    "agent-bus-broker": "./dist/broker-server.js",
-    "agent-bus-install": "./scripts/install-wake.mjs"
+    "agent_bus-mcp": "./dist/mcp-server.js",
+    "agent_bus-broker": "./dist/broker-server.js",
+    "agent_bus-install": "./scripts/install-wake.mjs"
   },
   "engines": {
     "node": ">=22.13.0"
@@ -37,7 +37,7 @@
   "mcpName": "io.github.dhanush-sai-reddy/agent_bus",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Dhanush-sai-reddy/agent-bus.git"
+    "url": "https://github.com/Dhanush-sai-reddy/agent_bus.git"
   },
   "dependencies": {
     "@opencode/plugin": "2.4.5",

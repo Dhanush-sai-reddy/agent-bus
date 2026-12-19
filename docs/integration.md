@@ -8,7 +8,7 @@ Add it to `~/.config/opencode/opencode.json` (or a project `opencode.json`):
 {
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
-    { "package": "/home/dhanushsr/agent-bus", "options": { "transport": "in-process" } }
+    { "package": "/home/dhanushsr/agent_bus", "options": { "transport": "in-process" } }
   ]
 }
 ```
@@ -32,7 +32,7 @@ every tool sets `options.codemode = true` so Code Mode can call it.
 3. In session A, ask the agent to call:
    `bus_send({ to: "<B id>", body: "ping", delivery: "steer" })`
 4. Expected: A's tool result says `sent <msg id> on default; delivered to <B id>`.
-5. Expected: B's context shows `[agent-bus <msg id> from=<A id> kind=note] ping`.
+5. Expected: B's context shows `[agent_bus <msg id> from=<A id> kind=note] ping`.
 6. In B: `bus_inbox({})` lists the message.
 7. In B: `bus_subscribe({ channel: "workers" })`, then from A:
    `bus_send({ channel: "workers", body: "broadcast" })` reaches B.
@@ -46,7 +46,7 @@ Observed output (2026-12-08, one background service, two sessions):
   `bus_send({ to: "ses_daaa8bc2...", body: "live two-session check: reply with the word ACK", kind: "task", delivery: "queue" })`.
 - A's tool result: `sent f3185e15-... on default; delivered to ses_daaa8bc2...`.
 - B's exported session contained
-  `[agent-bus f3185e15-... from=ses_dae554e0... kind=task] live two-session check: reply with the word ACK`
+  `[agent_bus f3185e15-... from=ses_dae554e0... kind=task] live two-session check: reply with the word ACK`
   and B replied `ACK — sent to ses_dae554e0... on the bus`.
 - A's `bus_inbox` then held both the receipt and
   `d11edc69-... [result] from ses_daaa8bc2...: ACK`.
@@ -73,5 +73,5 @@ can run workers on different providers.
   workspace/location need the (not yet built) broker adapter.
 - Codex and Hermes are not participants yet; they join through the transport
   seam later.
-- Messages are agent-origin and prefixed `[agent-bus ...]`; they are not human
+- Messages are agent-origin and prefixed `[agent_bus ...]`; they are not human
   input.

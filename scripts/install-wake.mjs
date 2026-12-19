@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// agent-bus wake installer (Slice 1: Codex host).
+// agent_bus wake installer (Slice 1: Codex host).
 // Registers the MCP server with Codex (via Codex's own `codex mcp add`),
 // enrolls alias -> thread in wake-map.json, and prints poller instructions.
 // Nothing is started for you. Guards: explicit --codex opt-in, timestamped
@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url"
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(HERE, "..")
 const HOME = process.env.HOME || homedir()
-const STATE_DIR = process.env.AGENT_BUS_STATE_DIR || join(HOME, ".local/share/opencode/agent-bus")
+const STATE_DIR = process.env.AGENT_BUS_STATE_DIR || join(HOME, ".local/share/opencode/agent_bus")
 const WAKE_MAP = join(STATE_DIR, "wake-map.json")
 const WAKE_LOG = join(STATE_DIR, "wake.log")
 const PIDFILE = join(STATE_DIR, "wake-poller.pid")
@@ -90,7 +90,7 @@ function listRecentThreads(limit = 5) {
 
 function backupCodexConfig() {
   if (!existsSync(CODEX_CONFIG)) { console.log("no existing codex config to back up"); return }
-  const bak = `${CODEX_CONFIG}.agent-bus-bak-${new Date().toISOString().replace(/[:.]/g, "-")}`
+  const bak = `${CODEX_CONFIG}.agent_bus-bak-${new Date().toISOString().replace(/[:.]/g, "-")}`
   if (DRY) { console.log(`[dry-run] would back up ${CODEX_CONFIG} -> ${bak}`); return }
   copyFileSync(CODEX_CONFIG, bak)
   console.log(`backed up codex config -> ${bak}`)
@@ -157,14 +157,14 @@ function install() {
       process.exit(2)
     }
   }
-  console.log(`agent-bus wake install (Codex): alias=${alias} thread=${thread}${DRY ? " [dry-run]" : ""}`)
+  console.log(`agent_bus wake install (Codex): alias=${alias} thread=${thread}${DRY ? " [dry-run]" : ""}`)
   backupCodexConfig()
   const launch = mcpLaunch()
-  const existing = DRY ? "" : run(CODEX_BIN, ["mcp", "get", "agent-bus"], { capture: true })
-  if (existing && existing.includes("agent-bus")) {
-    console.log("codex MCP server 'agent-bus' already registered - skipping add (idempotent)")
+  const existing = DRY ? "" : run(CODEX_BIN, ["mcp", "get", "agent_bus"], { capture: true })
+  if (existing && existing.includes("agent_bus")) {
+    console.log("codex MCP server 'agent_bus' already registered - skipping add (idempotent)")
   } else {
-    run(CODEX_BIN, ["mcp", "add", "agent-bus",
+    run(CODEX_BIN, ["mcp", "add", "agent_bus",
       "--env", `AGENT_BUS_SESSION_ID=${alias}`, "--env", "AGENT_BUS_AGENT=codex",
       "--", launch.command, ...launch.args])
   }
@@ -184,16 +184,16 @@ function install() {
 
 function uninstall() {
   const alias = argValue("--alias", ALIAS_DEFAULT)
-  console.log(`agent-bus wake uninstall (Codex): alias=${alias}${DRY ? " [dry-run]" : ""}`)
+  console.log(`agent_bus wake uninstall (Codex): alias=${alias}${DRY ? " [dry-run]" : ""}`)
   const map = loadMap()
   if (map[alias]) {
     delete map[alias]
     saveMap(map)
     console.log(`removed wake-map entry for ${alias}`)
   } else console.log(`no wake-map entry for ${alias} (nothing to remove)`)
-  run(CODEX_BIN, ["mcp", "remove", "agent-bus"])
+  run(CODEX_BIN, ["mcp", "remove", "agent_bus"])
   if (!DRY && existsSync(PIDFILE)) { console.log(`removing stale pidfile ${PIDFILE} (stop the poller yourself if running)`); rmSync(PIDFILE) }
-  console.log("uninstall done: only agent-bus entries removed; your other codex config untouched (backups kept beside config.toml)")
+  console.log("uninstall done: only agent_bus entries removed; your other codex config untouched (backups kept beside config.toml)")
 }
 
 function pidAlive(pid) {
@@ -202,7 +202,7 @@ function pidAlive(pid) {
 
 function doctor() {
   const map = loadMap()
-  console.log("agent-bus wake doctor")
+  console.log("agent_bus wake doctor")
   console.log(`state dir: ${STATE_DIR}`)
   let pidStatus = "absent (poller not running)"
   if (existsSync(PIDFILE)) {

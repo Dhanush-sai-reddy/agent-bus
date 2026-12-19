@@ -10,9 +10,9 @@ const here = dirname(fileURLToPath(import.meta.url))
 const tsx = join(here, "..", "node_modules", ".bin", "tsx")
 const serverEntry = join(here, "..", "src", "mcp-server.ts")
 
-describe("official SDK McpServer against agent-bus broker", () => {
+describe("official SDK McpServer against agent_bus broker", () => {
   it("connects, lists tools, round-trips bus_register/send/inbox", async () => {
-    const dbPath = join(mkdtempSync(join(tmpdir(), "agent-bus-sdkproto-")), "broker.db")
+    const dbPath = join(mkdtempSync(join(tmpdir(), "agent_bus-sdkproto-")), "broker.db")
     const transport = new StdioClientTransport({
       command: tsx,
       args: [serverEntry],
@@ -54,7 +54,7 @@ describe("official SDK McpServer against agent-bus broker", () => {
   const textOf = (r: any) => (r.content as any[]).map((c) => c.text ?? "").join("\n")
 
   it("identity-less calls work via AGENT_BUS_SESSION_ID env (native-client shape)", async () => {
-    const dbPath = join(mkdtempSync(join(tmpdir(), "agent-bus-sdkproto-")), "broker.db")
+    const dbPath = join(mkdtempSync(join(tmpdir(), "agent_bus-sdkproto-")), "broker.db")
     const sender = await connect(dbPath, { AGENT_BUS_SESSION_ID: "ses_env", AGENT_BUS_AGENT: "codex" })
     await sender.callTool({ name: "bus_register", arguments: { sessionID: "ses_b" } })
     const sent = await sender.callTool({ name: "bus_send", arguments: { to: "ses_b", body: "env hello" } })
@@ -68,7 +68,7 @@ describe("official SDK McpServer against agent-bus broker", () => {
   }, 30_000)
 
   it("agent-agnostic ids: generic ids, agent-name addressing, channels", async () => {
-    const dbPath = join(mkdtempSync(join(tmpdir(), "agent-bus-sdkproto-")), "broker.db")
+    const dbPath = join(mkdtempSync(join(tmpdir(), "agent_bus-sdkproto-")), "broker.db")
     const c = await connect(dbPath)
     await c.callTool({ name: "bus_register", arguments: { sessionID: "codex-main", agent: "codex" } })
     await c.callTool({ name: "bus_register", arguments: { sessionID: "claude-main", agent: "claude-code" } })

@@ -82,7 +82,7 @@ export function busSendTool(deps: {
             id: `${message.id}-receipt`,
             ts: Date.now(),
             channel: message.channel,
-            from: { sessionID: "agent-bus" },
+            from: { sessionID: "agent_bus" },
             to: { sessionID: context.sessionID },
             replyTo: message.id,
             kind: "receipt",

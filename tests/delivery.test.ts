@@ -25,7 +25,7 @@ function mem() {
 
 describe("Delivery", () => {
   it("prefixes agent-origin messages", () => {
-    expect(formatForAgent(msg("a"))).toBe("[agent-bus a from=s1 kind=task] do it")
+    expect(formatForAgent(msg("a"))).toBe("[agent_bus a from=s1 kind=task] do it")
   })
 
   it("prompts the target with the requested delivery mode and records it", async () => {
@@ -46,7 +46,7 @@ describe("Delivery", () => {
     expect(result.delivered).toEqual(["s2"])
     expect(calls[0]).toEqual({
       sessionID: "s2",
-      text: "[agent-bus a from=s1 kind=task] do it",
+      text: "[agent_bus a from=s1 kind=task] do it",
       delivery: "steer",
     })
     expect((await inbox.list("s2")).map((m) => m.id)).toEqual(["a"])
@@ -165,7 +165,7 @@ describe("Delivery", () => {
     await inbox.append("s2", {
       ...msg("r", { sessionID: "s2" }),
       kind: "receipt",
-      from: { sessionID: "agent-bus" },
+      from: { sessionID: "agent_bus" },
       body: "sent m1 on default",
     })
     const prompts: any[] = []

@@ -40,14 +40,14 @@ describe("web dashboard (read-only)", () => {
   it("serves the single-page UI at /", async () => {
     const base = await start()
     const html = await (await fetch(`${base}/`)).text()
-    expect(html).toContain("<title>agent-bus</title>")
+    expect(html).toContain("<title>agent_bus</title>")
     expect(html).toContain("/api/state")
   })
 
   it("requires token when configured (header or query), 401 otherwise", async () => {
     const base = await start("secret1")
     expect((await fetch(`${base}/api/state`)).status).toBe(401)
-    expect((await fetch(`${base}/api/state`, { headers: { "x-agent-bus-token": "secret1" } })).status).toBe(200)
+    expect((await fetch(`${base}/api/state`, { headers: { "x-agent_bus-token": "secret1" } })).status).toBe(200)
     expect((await fetch(`${base}/api/state?token=secret1`)).status).toBe(200)
     expect((await fetch(`${base}/api/state?token=wrong`)).status).toBe(401)
   })

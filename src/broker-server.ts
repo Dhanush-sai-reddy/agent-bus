@@ -35,8 +35,8 @@ export function createBrokerServer(broker: Broker, opts: { token: string }): Ser
       const { method, args } = JSON.parse(raw) as { method: string; args: unknown[] }
       // Auth: shared token = admin/full (pair mode). Per-peer token =
       // scoped access (non-admin methods only). Neither = 401.
-      const sharedOk = (req.headers["x-agent-bus-token"] ?? "") === opts.token && opts.token !== ""
-      const peerHeader = req.headers["x-agent-bus-peer-token"]
+      const sharedOk = (req.headers["x-agent_bus-token"] ?? "") === opts.token && opts.token !== ""
+      const peerHeader = req.headers["x-agent_bus-peer-token"]
       const peerID = typeof peerHeader === "string" ? broker.resolvePeerToken(peerHeader) : null
       if (!sharedOk && !peerID) {
         res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error: "unauthorized" }))
@@ -74,7 +74,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const port = Number(process.env.AGENT_BUS_BROKER_PORT || 8790)
   const host = process.env.AGENT_BUS_BROKER_HOST || "0.0.0.0"
   await listenBrokerServer(broker, { token, port, host })
-  console.log(`agent-bus broker on http://${host}:${port} (/rpc, token auth)`)
+  console.log(`agent_bus broker on http://${host}:${port} (/rpc, token auth)`)
   const shutdown = () => { broker.close(); process.exit(0) }
   process.on("SIGINT", shutdown)
   process.on("SIGTERM", shutdown)

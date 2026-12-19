@@ -27,13 +27,13 @@ interface AgentBusOptions {
 }
 
 export default Plugin.define({
-  id: "agent-bus",
+  id: "agent_bus",
   async setup(ctx) {
     const options = (ctx.options ?? {}) as AgentBusOptions
     const transportName = options.transport ?? "in-process"
     if (transportName !== "in-process" && transportName !== "sqlite") {
       throw new Error(
-        `agent-bus: unsupported transport "${transportName}" (supported: "in-process", "sqlite")`,
+        `agent_bus: unsupported transport "${transportName}" (supported: "in-process", "sqlite")`,
       )
     }
 
@@ -48,7 +48,7 @@ export default Plugin.define({
     // via BrokerClient). "in-process" remains accepted as a legacy alias
     // and now also uses the local broker — ctx.storage keeps registry only.
     if (transportName === "in-process") {
-      console.warn("[agent-bus] transport 'in-process' deprecated: using local broker store (re-subscribe after upgrade; see README)")
+      console.warn("[agent_bus] transport 'in-process' deprecated: using local broker store (re-subscribe after upgrade; see README)")
     }
     const broker = new Broker(resolveBrokerPath(options.brokerPath))
     const brokerClient = new LocalBrokerClient(broker)
@@ -70,7 +70,7 @@ export default Plugin.define({
         }
       },
       prompt: async (input: { sessionID: string; text: string; delivery: "steer" | "queue" }) => {
-        await ctx.session.prompt({ ...input, metadata: { source: "agent-bus" } })
+        await ctx.session.prompt({ ...input, metadata: { source: "agent_bus" } })
       },
       switchModel: async (input: { sessionID: string; model: { providerID: string; id: string } }) => {
         await ctx.session.switchModel(input as never)
@@ -166,7 +166,7 @@ export default Plugin.define({
         }
       }
     })().catch((error) => {
-      console.error("[agent-bus] session event subscription failed", error)
+      console.error("[agent_bus] session event subscription failed", error)
     })
 
     await ctx.tool.transform((editor) => {

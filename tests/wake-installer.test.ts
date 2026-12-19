@@ -10,7 +10,7 @@ const script = join(here, "..", "scripts/install-wake.mjs")
 const THREAD = "11111111-1111-4111-8111-111111111111"
 
 function setupHome() {
-  const home = mkdtempSync(join(tmpdir(), "agent-bus-installer-"))
+  const home = mkdtempSync(join(tmpdir(), "agent_bus-installer-"))
   const bin = join(home, "bin")
   mkdirSync(bin, { recursive: true })
   mkdirSync(join(home, ".codex"), { recursive: true })
@@ -24,7 +24,7 @@ function setupHome() {
     ...process.env,
     HOME: home,
     PATH: `${bin}:${process.env.PATH}`,
-    AGENT_BUS_STATE_DIR: join(home, ".local/share/opencode/agent-bus"),
+    AGENT_BUS_STATE_DIR: join(home, ".local/share/opencode/agent_bus"),
     CODEX_STUB_LOG: stubLog,
   }
   const run = (args: string[]) =>
@@ -38,13 +38,13 @@ describe("wake installer (stubbed codex)", () => {
     const out = run(["--codex", "--alias", "codex-main", "--thread", THREAD])
     expect(out).toContain("wake-map updated")
     const calls = readFileSync(stubLog, "utf8")
-    expect(calls).toContain("mcp add agent-bus")
+    expect(calls).toContain("mcp add agent_bus")
     expect(calls).toContain("AGENT_BUS_SESSION_ID=codex-main")
     // user config intact + a backup exists
     expect(readFileSync(configPath, "utf8")).toContain("user-key-must-survive")
-    const backups = readdirSync(join(home, ".codex")).filter((f) => f.includes("agent-bus-bak"))
+    const backups = readdirSync(join(home, ".codex")).filter((f) => f.includes("agent_bus-bak"))
     expect(backups.length).toBeGreaterThan(0)
-    const map = JSON.parse(readFileSync(join(home, ".local/share/opencode/agent-bus/wake-map.json"), "utf8"))
+    const map = JSON.parse(readFileSync(join(home, ".local/share/opencode/agent_bus/wake-map.json"), "utf8"))
     expect(map["codex-main"].thread).toBe(THREAD)
   })
 
@@ -52,7 +52,7 @@ describe("wake installer (stubbed codex)", () => {
     const { home, run } = setupHome()
     run(["--codex", "--alias", "codex-main", "--thread", THREAD])
     run(["--codex", "--alias", "codex-main", "--thread", THREAD])
-    const map = JSON.parse(readFileSync(join(home, ".local/share/opencode/agent-bus/wake-map.json"), "utf8"))
+    const map = JSON.parse(readFileSync(join(home, ".local/share/opencode/agent_bus/wake-map.json"), "utf8"))
     expect(Object.keys(map)).toEqual(["codex-main"])
     expect(map["codex-main"].thread).toBe(THREAD)
   })
@@ -61,15 +61,15 @@ describe("wake installer (stubbed codex)", () => {
     const { home, run } = setupHome()
     const out = run(["--codex", "--alias", "codex-main", "--thread", THREAD, "--dry-run"])
     expect(out).toContain("[dry-run]")
-    expect(existsSync(join(home, ".local/share/opencode/agent-bus/wake-map.json"))).toBe(false)
+    expect(existsSync(join(home, ".local/share/opencode/agent_bus/wake-map.json"))).toBe(false)
   })
 
   it("uninstall removes only our map entry + calls codex mcp remove; user config intact", () => {
     const { home, configPath, stubLog, run } = setupHome()
     run(["--codex", "--alias", "codex-main", "--thread", THREAD])
     run(["--codex", "--uninstall", "--alias", "codex-main"])
-    expect(readFileSync(stubLog, "utf8")).toContain("mcp remove agent-bus")
-    const map = JSON.parse(readFileSync(join(home, ".local/share/opencode/agent-bus/wake-map.json"), "utf8"))
+    expect(readFileSync(stubLog, "utf8")).toContain("mcp remove agent_bus")
+    const map = JSON.parse(readFileSync(join(home, ".local/share/opencode/agent_bus/wake-map.json"), "utf8"))
     expect(map["codex-main"]).toBeUndefined()
     expect(readFileSync(configPath, "utf8")).toContain("user-key-must-survive")
   })

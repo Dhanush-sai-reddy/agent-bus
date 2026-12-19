@@ -10,9 +10,9 @@ const here = dirname(fileURLToPath(import.meta.url))
 const tsx = join(here, "..", "node_modules", ".bin", "tsx")
 const serverEntry = join(here, "..", "src", "mcp-server.ts")
 
-describe("official MCP SDK client against agent-bus server", () => {
+describe("official MCP SDK client against agent_bus server", () => {
   it("connects, lists tools, and round-trips messages over stdio", async () => {
-    const dbPath = join(mkdtempSync(join(tmpdir(), "agent-bus-mcp-")), "broker.db")
+    const dbPath = join(mkdtempSync(join(tmpdir(), "agent_bus-mcp-")), "broker.db")
     const transport = new StdioClientTransport({
       command: tsx,
       args: [serverEntry],
@@ -52,7 +52,7 @@ describe("official MCP SDK client against agent-bus server", () => {
   }, 30_000)
 
   it("peers lists stale sessions (never hides) and send warns on env mismatch", async () => {
-    const dbPath = join(mkdtempSync(join(tmpdir(), "agent-bus-mcp-")), "broker.db")
+    const dbPath = join(mkdtempSync(join(tmpdir(), "agent_bus-mcp-")), "broker.db")
     const { Broker } = await import("../src/broker.js")
     const seed = new Broker(dbPath)
     seed.upsertSession({ sessionID: "old-peer", agent: "hermes" }, Date.now() - 2 * 3_600_000)
@@ -83,7 +83,7 @@ describe("official MCP SDK client against agent-bus server", () => {
   }, 30_000)
 
   it("bus_wait long-polls until a message lands (peek only); timeout is clean", async () => {
-    const dbPath = join(mkdtempSync(join(tmpdir(), "agent-bus-mcp-")), "broker.db")
+    const dbPath = join(mkdtempSync(join(tmpdir(), "agent_bus-mcp-")), "broker.db")
     const transport = new StdioClientTransport({
       command: tsx, args: [serverEntry],
       env: { ...process.env, AGENT_BUS_DB: dbPath, AGENT_BUS_SESSION_ID: "ses_waiter" },

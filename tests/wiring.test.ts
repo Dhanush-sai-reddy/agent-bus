@@ -75,9 +75,9 @@ describe("plugin wiring", () => {
     expect(prompts[0]).toMatchObject({
       sessionID: "ses_s1",
       delivery: "queue",
-      metadata: { source: "agent-bus" },
+      metadata: { source: "agent_bus" },
     })
-    expect(prompts[0].text).toMatch(/^\[agent-bus .+ from=s2 kind=note\] go$/)
+    expect(prompts[0].text).toMatch(/^\[agent_bus .+ from=s2 kind=note\] go$/)
   })
 
   it("switches the recipient's model before prompting when model is set", async () => {
@@ -99,7 +99,7 @@ describe("plugin wiring", () => {
     const { tmpdir } = await import("node:os")
     const { join } = await import("node:path")
     const { Broker } = await import("../src/broker.js")
-    const brokerPath = join(mkdtempSync(join(tmpdir(), "agent-bus-")), "broker.db")
+    const brokerPath = join(mkdtempSync(join(tmpdir(), "agent_bus-")), "broker.db")
     const { ctx, tools, prompts } = fakeContext({ transport: "sqlite", brokerPath })
     const cleanup = await plugin.setup(ctx as any)
     const send = tools.find((t) => t.name === "bus_send")
@@ -125,7 +125,7 @@ describe("plugin wiring", () => {
     const { tmpdir } = await import("node:os")
     const { join } = await import("node:path")
     const { Broker } = await import("../src/broker.js")
-    const brokerPath = join(mkdtempSync(join(tmpdir(), "agent-bus-")), "broker.db")
+    const brokerPath = join(mkdtempSync(join(tmpdir(), "agent_bus-")), "broker.db")
     const seed = new Broker(brokerPath)
     seed.upsertSession({ sessionID: "ses_s1", agent: "builder" })
     seed.insertMessage(

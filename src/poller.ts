@@ -7,7 +7,7 @@ import type { Inbox } from "./inbox.js"
 
 function auditRejection(recipientID: string, senderID: string, messageID: string) {
   try {
-    const dir = process.env.AGENT_BUS_STATE_DIR || join(homedir(), ".local/share/opencode/agent-bus")
+    const dir = process.env.AGENT_BUS_STATE_DIR || join(homedir(), ".local/share/opencode/agent_bus")
     mkdirSync(dir, { recursive: true })
     appendFileSync(join(dir, "wake.log"), JSON.stringify({
       ts: Date.now(), alias: recipientID, thread: "", id: messageID,
@@ -48,7 +48,7 @@ export async function pollBrokerDeliveries(deps: PollerDeps): Promise<void> {
       try {
         pending = await client.pendingDeliveries(sessionID)
       } catch (error) {
-        console.error("[agent-bus] broker pending failed", sessionID, error)
+        console.error("[agent_bus] broker pending failed", sessionID, error)
         continue
       }
       if (pending.length === 0) continue
@@ -69,7 +69,7 @@ export async function pollBrokerDeliveries(deps: PollerDeps): Promise<void> {
       try {
         await deps.deliverPending(sessionID)
       } catch (error) {
-        console.error("[agent-bus] broker prompt failed", sessionID, error)
+        console.error("[agent_bus] broker prompt failed", sessionID, error)
       }
     }
     return
@@ -79,7 +79,7 @@ export async function pollBrokerDeliveries(deps: PollerDeps): Promise<void> {
     try {
       claimed = deps.broker.claimDeliveries(sessionID)
     } catch (error) {
-      console.error("[agent-bus] broker claim failed", sessionID, error)
+      console.error("[agent_bus] broker claim failed", sessionID, error)
       continue
     }
     if (claimed.length === 0) continue
@@ -105,7 +105,7 @@ export async function pollBrokerDeliveries(deps: PollerDeps): Promise<void> {
     } catch (error) {
       // Messages stay pending in the plugin inbox; the next bus_inbox or
       // poll tick retries them. The broker claim already happened once.
-      console.error("[agent-bus] broker prompt failed", sessionID, error)
+      console.error("[agent_bus] broker prompt failed", sessionID, error)
     }
   }
 }
@@ -122,7 +122,7 @@ export function startBrokerPoller(
     try {
       await pollBrokerDeliveries({ ...deps, sessions: deps.sessions() })
     } catch (error) {
-      console.error("[agent-bus] broker poll failed", error)
+      console.error("[agent_bus] broker poll failed", error)
     } finally {
       running = false
     }

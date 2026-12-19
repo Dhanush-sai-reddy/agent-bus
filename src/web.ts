@@ -1,4 +1,4 @@
-// Read-only web dashboard (spec: docs/superpowers/specs/2026-12-10-agent-bus-broker-mcp-web-design.md).
+// Read-only web dashboard (spec: docs/superpowers/specs/2026-12-10-agent_bus-broker-mcp-web-design.md).
 // Binds loopback only; never writes the broker, never prompts a session.
 import { createServer, type Server } from "node:http"
 import { Broker, resolveBrokerPath } from "./broker.js"
@@ -10,21 +10,21 @@ export interface WebOptions {
 }
 
 const PAGE = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>agent-bus</title>
+<html lang="en"><head><meta charset="utf-8"><title>agent_bus</title>
 <style>body{font-family:system-ui,sans-serif;margin:2rem;background:#0b0e14;color:#d6deeb}
 h1{font-size:1.2rem}table{border-collapse:collapse;margin:.5rem 0 1.5rem}td,th{border:1px solid #26304a;padding:.3rem .6rem;text-align:left}
 pre{background:#111827;padding:1rem;overflow:auto;max-height:40vh}code{color:#82aaff}</style></head>
-<body><h1>agent-bus <span id="counts"></span></h1>
+<body><h1>agent_bus <span id="counts"></span></h1>
 <h2>Sessions</h2><div id="sessions">loading…</div>
 <h2>Latest messages</h2><div id="messages">loading…</div>
 <h2>Subscriptions</h2><div id="subs"></div>
 <script>
-const token = new URLSearchParams(location.search).get("token") || localStorage.getItem("agent-bus-token") || "";
-if (token) localStorage.setItem("agent-bus-token", token);
+const token = new URLSearchParams(location.search).get("token") || localStorage.getItem("agent_bus-token") || "";
+if (token) localStorage.setItem("agent_bus-token", token);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function tick() {
   try {
-    const r = await fetch("/api/state", { headers: token ? { "x-agent-bus-token": token } : {} });
+    const r = await fetch("/api/state", { headers: token ? { "x-agent_bus-token": token } : {} });
     if (!r.ok) { document.getElementById("sessions").textContent = "unauthorized (set ?token=… in URL)"; return; }
     const s = await r.json();
     document.getElementById("counts").textContent = JSON.stringify(s.counts);
@@ -48,7 +48,7 @@ export function createWebServer(broker: Broker, opts: WebOptions = {}): Server {
     }
     if (url.pathname === "/api/state") {
       if (token) {
-        const given = req.headers["x-agent-bus-token"] ?? url.searchParams.get("token") ?? ""
+        const given = req.headers["x-agent_bus-token"] ?? url.searchParams.get("token") ?? ""
         if (given !== token) { res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error: "unauthorized" })); return }
       }
       const now = Date.now()
@@ -78,7 +78,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const broker = new Broker(resolveBrokerPath())
   const port = Number(process.env.AGENT_BUS_WEB_PORT || 8787)
   await listenWeb(broker, { port })
-  console.log(`agent-bus dashboard on http://127.0.0.1:${port} (read-only)`)
+  console.log(`agent_bus dashboard on http://127.0.0.1:${port} (read-only)`)
   const shutdown = () => { broker.close(); process.exit(0) }
   process.on("SIGINT", shutdown)
   process.on("SIGTERM", shutdown)

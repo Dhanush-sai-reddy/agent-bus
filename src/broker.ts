@@ -13,7 +13,7 @@ export function resolveBrokerPath(explicit?: string): string {
   const path =
     explicit ??
     process.env.AGENT_BUS_DB ??
-    join(homedir(), ".local/share/opencode/agent-bus/broker.db")
+    join(homedir(), ".local/share/opencode/agent_bus/broker.db")
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true })
   return path
 }

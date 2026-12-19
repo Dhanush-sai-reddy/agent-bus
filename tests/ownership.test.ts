@@ -63,7 +63,7 @@ describe("Slice 2 ownership lifecycle (broker)", () => {
   })
 
   it("expired-lease task is reclaimable by anyone; live lease blocks", () => {
-    const path = join(mkdtempSync(join(tmpdir(), "agent-bus-lease-")), "broker.db")
+    const path = join(mkdtempSync(join(tmpdir(), "agent_bus-lease-")), "broker.db")
     const b = new Broker(path)
     b.insertMessage(taskMsg("t1"), "plugin")
     b.claimTask("t1", "worker-1")

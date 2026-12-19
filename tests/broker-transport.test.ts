@@ -34,7 +34,7 @@ describe("BrokerTransport (R1 unified seam)", () => {
   })
 
   it("shares history across instances over one broker file (two processes)", async () => {
-    const path = join(mkdtempSync(join(tmpdir(), "agent-bus-")), "broker.db")
+    const path = join(mkdtempSync(join(tmpdir(), "agent_bus-")), "broker.db")
     const first = new BrokerTransport(new LocalBrokerClient(new Broker(path)))
     await first.publish("workers", msg("a"))
     const second = new BrokerTransport(new LocalBrokerClient(new Broker(path)))
