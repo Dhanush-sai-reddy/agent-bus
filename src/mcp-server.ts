@@ -151,7 +151,7 @@ server.registerTool("bus_wait", {
 })
 
 server.registerTool("bus_claim", {
-  description: "Atomically claim a task (created by a bus_send with kind=task). Exactly one owner wins; losers get an error naming the current owner. Claim alone is the minimum - coordinator arbitration handles stale/deadlock.",
+  description: "Atomically claim a task (created by a bus_send with kind=task). Exactly one owner wins; losers get an error naming the current owner. A task whose owner's 15m lease has expired is reclaimable by anyone (dead-owner recovery); coordinator steal remains for live-task transfers.",
   inputSchema: { taskID: s, sessionID: opt.describe("Owner session id (you). Optional if AGENT_BUS_SESSION_ID env is set.") },
 }, async (a) => {
   const id = identity(a)

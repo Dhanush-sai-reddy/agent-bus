@@ -1,4 +1,8 @@
 import type { Server } from "node:http"
+import { DatabaseSync } from "node:sqlite"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { Broker } from "../src/broker.js"
 import { RemoteBrokerClient } from "../src/broker-client.js"
@@ -55,6 +59,26 @@ describe("Slice 2 ownership lifecycle (broker)", () => {
   it("unknown task claim errors cleanly", () => {
     const b = new Broker(":memory:")
     expect(b.claimTask("nope", "w").ok).toBe(false)
+    b.close()
+  })
+
+  it("expired-lease task is reclaimable by anyone; live lease blocks", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "agent-bus-lease-")), "broker.db")
+    const b = new Broker(path)
+    b.insertMessage(taskMsg("t1"), "plugin")
+    b.claimTask("t1", "worker-1")
+    // live lease: others blocked
+    expect(b.claimTask("t1", "worker-2").ok).toBe(false)
+    // simulate owner death: expire the lease via a second connection
+    const raw = new DatabaseSync(path)
+    raw.prepare("UPDATE tasks SET lease_expires_at = ? WHERE task_id = 't1'").run(Date.now() - 1000)
+    raw.close()
+    const reclaim = b.claimTask("t1", "worker-2")
+    expect(reclaim.ok).toBe(true)
+    expect(reclaim.owner).toBe("worker-2")
+    // dead owner lost control; new owner completes
+    expect(b.completeTask("t1", "worker-1", "too late").ok).toBe(false)
+    expect(b.completeTask("t1", "worker-2", "done").ok).toBe(true)
     b.close()
   })
 })

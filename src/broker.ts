@@ -204,14 +204,17 @@ export class Broker {
 
   claimTask(taskID: string, ownerID: string): { ok: boolean; error?: string; owner?: string; state?: string } {
     const now = Date.now()
-    const row = this.db.prepare("SELECT owner_id, state FROM tasks WHERE task_id = ?").get(taskID) as unknown as { owner_id: string | null; state: string } | undefined
+    const row = this.db.prepare("SELECT owner_id, state, lease_expires_at FROM tasks WHERE task_id = ?").get(taskID) as unknown as { owner_id: string | null; state: string; lease_expires_at: number | null } | undefined
     if (!row) return { ok: false, error: `unknown task ${taskID}` }
     if (row.state === "completed" || row.state === "failed") return { ok: false, error: `task ${taskID} is ${row.state}`, owner: row.owner_id ?? undefined, state: row.state }
+    // Expired-lease takeover: a task whose owner's lease lapsed is claimable
+    // by anyone (dead-owner recovery without a coordinator). A live lease
+    // still blocks everyone else; the UPDATE below stays atomic.
     const res = this.db.prepare(
       `UPDATE tasks SET owner_id = ?, state = 'accepted', lease_expires_at = ?, updated_at = ?
-       WHERE task_id = ? AND (owner_id IS NULL OR owner_id = ?)`,
-    ).run(ownerID, now + 900_000, now, taskID, ownerID)
-    if (!res.changes) return { ok: false, error: `task ${taskID} already owned by ${row.owner_id} (state ${row.state})`, owner: row.owner_id ?? undefined, state: row.state }
+       WHERE task_id = ? AND (owner_id IS NULL OR owner_id = ? OR (lease_expires_at IS NOT NULL AND lease_expires_at < ?))`,
+    ).run(ownerID, now + 900_000, now, taskID, ownerID, now)
+    if (!res.changes) return { ok: false, error: `task ${taskID} already owned by ${row.owner_id} (state ${row.state}, lease valid)`, owner: row.owner_id ?? undefined, state: row.state }
     return { ok: true, owner: ownerID, state: "accepted" }
   }
 
